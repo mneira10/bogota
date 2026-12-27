@@ -1,3 +1,4 @@
+import { parkFront, parkTrim, portobeloRoof, salvio } from './parkFacades.ts'
 import lotUse from './lotUse.json' with { type: 'json' }
 import { casterLayer } from './shadows.ts'
 import * as THREE from 'three'
@@ -351,14 +352,23 @@ export function bakeBlock(data: Int16Array, ground: Ground, id?: number) {
         for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(outline, rings.slice(1)))
           indices.push(roof + a, roof + c, roof + b)
       }
-      trim.add(data, start, end, outline, seed, floors, y, top, lot)
+      if (id === 693 && start === 6910) portobeloRoof(trim.box, top)
+      else trim.add(data, start, end, outline, seed, floors, y, top, lot)
     }
     for (const ring of rings) {
       let a = ring[ring.length - 1]
       for (let i = 0; i < ring.length; i++) {
         const b = ring[i]
         const edge = ring === outline ? lot?.[2][i] : '0'
-        const kind = !lot ? 0 : edge === '2' ? 9 : lot[0] + (edge === '1' ? 10 * lot[1] : 0)
+        let kind = !lot ? 0 : edge === '2' ? 9 : lot[0] + (edge === '1' ? 10 * lot[1] : 0)
+        if (edge === '1') {
+          const profile = parkFront(id, start, b.x - a.x, b.y - a.y)
+          if (profile) {
+            kind = profile * 100 + (profile <= 2 ? 46 : 55)
+            parkTrim(trim.box, ground, profile, a.x, a.y, b.x, b.y, y, top)
+          }
+          if (id === 10693 && start === 995 && b.x - a.x > 23) salvio(trim.box, a.x, a.y, b.x, b.y, y, top)
+        }
         wall(
           a.x,
           a.y,
@@ -481,7 +491,7 @@ function frontages(blocks: Iterable<Block>, x: number, z: number, ground: Ground
         const ux = data[k] * 0.5 - ax,
           uz = data[k + 1] * 0.5 - az
         const width = Math.hypot(ux, uz)
-        if (width < 3.1) continue
+        if (width < 3.1 || parkFront(id, start, ux, uz)) continue
         const dx = ux / width,
           dz = uz / width
         const cx = ax + ux * 0.5,

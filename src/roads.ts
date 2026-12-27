@@ -22,16 +22,16 @@ const roadMaterial = new THREE.ShaderMaterial({
   #include <logdepthbuf_pars_vertex>
   #include <fog_pars_vertex>
   attribute vec4 lane;
-  attribute float junction;
+  attribute vec2 junction;
   varying vec4 vLane;
-  varying float margin;
+  varying vec2 approach;
   varying vec2 world;
   varying float elevation;
   void main(){
     world=position.xz;
     elevation=position.y;
     vLane=lane;
-    margin=junction;
+    approach=junction;
     vec4 mvPosition=modelViewMatrix*vec4(position,1.);
     gl_Position=projectionMatrix*mvPosition;
     #include <logdepthbuf_vertex>
@@ -42,7 +42,7 @@ const roadMaterial = new THREE.ShaderMaterial({
   #include <fog_pars_fragment>
   ${streetShade}
   varying vec4 vLane;
-  varying float margin;
+  varying vec2 approach;
   varying vec2 world;
   varying float elevation;
   uniform float night;
@@ -57,7 +57,11 @@ const roadMaterial = new THREE.ShaderMaterial({
   void main(){
     #include <logdepthbuf_fragment>
     float crossRoad=vLane.x;
-    float x=abs(crossRoad),w=vLane.z,t=vLane.y;
+    // Street half-widths are quantized in 50 cm steps. Perspective
+    // interpolation can otherwise toggle paint within a single triangle.
+    float x=abs(crossRoad),w=floor(vLane.z*2.+.5)*.5,t=vLane.y;
+    float margin=approach.x;
+    float stripeAA=clamp(.54*fwidth(crossRoad),.01,.32);
     bool bus=vLane.w>1.5;
     bool oneWay=vLane.w>.5;
     float aa=clamp(fwidth(x),.01,.65);
@@ -86,8 +90,9 @@ const roadMaterial = new THREE.ShaderMaterial({
       float faded=.8*min(1.,.21/aa);
       color=mix(color,marking,faded*lane);
       color=mix(color,bus?vec3(.88,.5,.08):vec3(.78,.76,.65),line*faded);
-      if(!bus && t>7. && t<10. && margin<3.98 && x<w-.55 && w>3.5){
-        color=mix(color,vec3(.72,.7,.62),detail*.7*step(.48,fract(crossRoad)));
+      if(!bus && approach.y>1.6 && approach.y<4.5 && x<w-.38 && w>=3.5){
+        float stripe=1.-smoothstep(.245-stripeAA,.245+stripeAA,abs(fract(crossRoad)-.5));
+        color=mix(color,vec3(.78,.76,.69),detail*.85*stripe);
       }
     }
     color=mix(base+noise+blocks*.012*detail,color,paint);
@@ -156,7 +161,13 @@ export function roadMesh(roads: Street[], ground: Ground, near: boolean, streets
         const i = positions.length / 3
         positions.push(x, ground(x, z) + lift, z)
         lanes.push(across, along, width, type)
-        junction.push(margin)
+        // Use distance along the centerline for both ends of a crossing.
+        // The clearance fade varies across the road and would skew the stripes.
+        const crossing =
+          near && !s.bridge && !s.ramp && s.length > 24
+            ? Math.min(along - start.margin, s.length - along - finish.margin)
+            : -1
+        junction.push(margin, crossing)
         if (i >= first + 2) indices.push(first, i - 1, i)
       }
     }
@@ -221,7 +232,7 @@ export function roadMesh(roads: Street[], ground: Ground, near: boolean, streets
   }
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-  geometry.setAttribute('junction', new THREE.Float32BufferAttribute(junction, 1))
+  geometry.setAttribute('junction', new THREE.Float32BufferAttribute(junction, 2))
   geometry.setAttribute('lane', new THREE.Float32BufferAttribute(lanes, 4))
   geometry.setIndex(indices)
   geometry.computeBoundingSphere()

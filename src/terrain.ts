@@ -1,7 +1,7 @@
 import { aerialShader } from './district.ts'
 import { streetShade, streetLight } from './shadows.ts'
 import * as THREE from 'three'
-import { type Ground, mapRadius, cellSize, gridSize } from './geography.ts'
+import { type Ground, mapRadius, cellSize, gridSize, parkGrid } from './geography.ts'
 import { landscapeNoise } from './sky.ts'
 
 // The baked roofs are only useful from altitude. At street level the same
@@ -64,45 +64,57 @@ export function makeTerrain(
   }
   const group = new THREE.Group()
   const normal = new THREE.Vector3()
-  // Cache a one-cell border for shading and reuse the same tessellation in every patch.
-  const stride = gridSize + 2
-  const heights = new Float32Array(stride * stride)
-  for (let j = 0; j < stride; j++)
-    for (let i = 0; i < stride; i++) {
-      heights[j * stride + i] = ground((i - 1) * cellSize - half, (j - 1) * cellSize - half)
+  const { west, north, size, step } = parkGrid
+  function addPatch(g: THREE.PlaneGeometry, x: number, z: number, spacing: number) {
+    const pos = g.attributes.position
+    const colors = new Float32Array(pos.count * 3)
+    const stride = g.parameters.widthSegments + 1
+    for (let i = 0; i < pos.count; i++) {
+      const u = x + (i % stride) * spacing
+      const v = z + Math.floor(i / stride) * spacing
+      const y = ground(u, v)
+      pos.setXYZ(i, u, y, v)
+      g.attributes.uv.setXY(i, u / (2 * mapRadius) + 0.5, 0.5 - v / (2 * mapRadius))
+      // Match the coarse shading at the edge of the survey.
+      const stepSize =
+        u === west || u === west + size || v === north || v === north + size ? cellSize : spacing
+      const w = ground(u - stepSize, v),
+        e = ground(u + stepSize, v)
+      const n = ground(u, v - stepSize),
+        s = ground(u, v + stepSize)
+      normal.set(w - e, 2 * stepSize, n - s).normalize()
+      g.attributes.normal.setXYZ(i, normal.x, normal.y, normal.z)
+      const t = THREE.MathUtils.smoothstep(y, 2600, 2830)
+      const hollow = THREE.MathUtils.clamp((w + e + n + s - 4 * y) / 90, -0.18, 0.34)
+      const shade = hollow + 0.092 * Math.sin(u * 0.004 + Math.sin(v * 0.003)) * Math.cos(v * 0.008)
+      colors[3 * i] = 1 - t * (0.81 + shade * 0.36)
+      colors[3 * i + 1] = 1 - t * (0.55 + shade * 0.72)
+      colors[3 * i + 2] = 1 - t * (0.48 + shade * 0.6)
     }
+    g.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+    g.computeBoundingSphere()
+    group.add(new THREE.Mesh(g, material))
+  }
   const patch = new THREE.PlaneGeometry(2048, 2048, 32, 32)
-  // Keep each patch independently cullable outside the camera frustum.
   for (let x = -half; x < half; x += 2048) {
     for (let z = -half; z < half; z += 2048) {
       const g = patch.clone()
-      const pos = g.attributes.position
-      const colors = new Float32Array(pos.count * 3)
-      for (let i = 0; i < pos.count; i++) {
-        const u = x + (i % 33) * cellSize
-        const v = z + Math.floor(i / 33) * cellSize
-        const index = ((v + half) / cellSize + 1) * stride + (u + half) / cellSize + 1
-        const y = heights[index]
-        pos.setXYZ(i, u, y, v)
-        g.attributes.uv.setXY(i, u / (2 * mapRadius) + 0.5, 0.5 - v / (2 * mapRadius))
-        // The same finite differences on either side of patch boundaries
-        // give continuous highlights without moving the collision surface.
-        const w = heights[index - 1],
-          e = heights[index + 1]
-        const n = heights[index - stride],
-          s = heights[index + stride]
-        normal.set(w - e, 2 * cellSize, n - s).normalize()
-        g.attributes.normal.setXYZ(i, normal.x, normal.y, normal.z)
-        const t = THREE.MathUtils.smoothstep(y, 2600, 2830)
-        const hollow = THREE.MathUtils.clamp((w + e + n + s - 4 * y) / 90, -0.18, 0.34)
-        const shade = hollow + 0.092 * Math.sin(u * 0.004 + Math.sin(v * 0.003)) * Math.cos(v * 0.008)
-        colors[3 * i] = 1 - t * (0.81 + shade * 0.36)
-        colors[3 * i + 1] = 1 - t * (0.55 + shade * 0.72)
-        colors[3 * i + 2] = 1 - t * (0.48 + shade * 0.6)
+      if (x <= west && west < x + 2048 && z <= north && north < z + 2048) {
+        // Remove the coarse faces under the survey, including their depth
+        // writes. A second overlapping terrain would hide the lower streets.
+        const index = g.index!.array
+        const coarse: number[] = []
+        for (let i = 0; i < index.length; i += 6) {
+          const cell = i / 6
+          const u = x + (cell % 32) * cellSize,
+            v = z + Math.floor(cell / 32) * cellSize
+          if (u < west || u >= west + size || v < north || v >= north + size)
+            coarse.push(...index.subarray(i, i + 6))
+        }
+        g.setIndex(coarse)
+        addPatch(new THREE.PlaneGeometry(size, size, size / step, size / step), west, north, step)
       }
-      g.setAttribute('color', new THREE.BufferAttribute(colors, 3))
-      g.computeBoundingSphere()
-      group.add(new THREE.Mesh(g, material))
+      addPatch(g, x, z, cellSize)
     }
   }
   return group

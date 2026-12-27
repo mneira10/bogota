@@ -1,4 +1,4 @@
-import { cellSize } from './geography.ts'
+import { gridSpacing } from './geography.ts'
 
 // A strip can cross several hillsides, even between adjacent road samples.
 // Cut it on the exact three families of lines used by makeElevation. Heights
@@ -9,7 +9,21 @@ function axis(p: StripPoint, i: number) {
   return i === 0 ? p.x : i === 1 ? p.z : p.x + p.z
 }
 
-export function drape(poly: StripPoint[], emit: (points: StripPoint[]) => void, start = 0) {
+export function drape(poly: StripPoint[], emit: (points: StripPoint[]) => void) {
+  let x0 = Infinity,
+    z0 = Infinity,
+    x1 = -Infinity,
+    z1 = -Infinity
+  for (const { x, z } of poly) {
+    x0 = Math.min(x0, x)
+    z0 = Math.min(z0, z)
+    x1 = Math.max(x1, x)
+    z1 = Math.max(z1, z)
+  }
+  split(poly, emit, 0, gridSpacing(x0, z0, x1, z1))
+}
+
+function split(poly: StripPoint[], emit: (points: StripPoint[]) => void, start: number, spacing: number) {
   for (let i = start; i < 3; i++) {
     let min = Infinity,
       max = -Infinity
@@ -18,7 +32,7 @@ export function drape(poly: StripPoint[], emit: (points: StripPoint[]) => void, 
       min = Math.min(min, v)
       max = Math.max(max, v)
     }
-    const line = Math.ceil((min + 0.00001) / cellSize) * cellSize
+    const line = Math.ceil((min + 0.00001) / spacing) * spacing
     if (line >= max - 0.00001) continue
     const low: StripPoint[] = [],
       high: StripPoint[] = []
@@ -44,8 +58,8 @@ export function drape(poly: StripPoint[], emit: (points: StripPoint[]) => void, 
       a = b
       da = db
     }
-    drape(low, emit, i + 1)
-    drape(high, emit, i)
+    split(low, emit, i + 1, spacing)
+    split(high, emit, i, spacing)
     return
   }
   emit(poly)

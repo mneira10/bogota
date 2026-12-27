@@ -159,7 +159,7 @@ export const sites: Site[] = [
     x: 5740,
     z: -5173,
     rotation: -0.49,
-    height: 24,
+    height: 25,
     scale: 1,
     footprint: [176, 86],
     heading: 30,
@@ -269,7 +269,30 @@ export function footprintOf(site: Site) {
   return { site, radius, distance }
 }
 
-export function makeElevation(data: ArrayBuffer) {
+// Bounds fall on coarse grid lines so the detail mesh can replace complete
+// cells. The same triangle split is used by streets, foundations and movement.
+export const parkGrid = { west: 5504, north: -5440, size: 512, step: 4 }
+export function gridSpacing(x0: number, z0: number, x1: number, z1: number) {
+  const { west, north, size, step } = parkGrid
+  return x1 >= west && x0 <= west + size && z1 >= north && z0 <= north + size ? step : cellSize
+}
+
+function interpolate(heights: Float32Array, stride: number, u: number, v: number) {
+  const a = Math.min(stride - 2, Math.floor(u)),
+    b = Math.min(stride - 2, Math.floor(v))
+  const i = b * stride + a,
+    dx = u - a,
+    dz = v - b
+  const h00 = heights[i],
+    h01 = heights[i + stride],
+    h10 = heights[i + 1],
+    h11 = heights[i + stride + 1]
+  return dx + dz <= 1
+    ? h00 + dx * (h10 - h00) + dz * (h01 - h00)
+    : h11 + (1 - dx) * (h01 - h11) + (1 - dz) * (h10 - h11)
+}
+
+export function makeElevation(data: ArrayBuffer, survey?: ArrayBuffer) {
   const raw = new Uint16Array(data)
   if (raw.length !== gridSize * gridSize) throw Error('Incomplete terrain')
   const heights = Float32Array.from(raw, (y) => y + Math.max(0, y - 2630) * 0.24)
@@ -277,22 +300,12 @@ export function makeElevation(data: ArrayBuffer) {
   function ground(x: number, z: number) {
     const u = Math.min(gridSize - 1.001, Math.max(0, x / cellSize + 320))
     const v = Math.min(gridSize - 1.001, Math.max(0, z / cellSize + 320))
-    const a = Math.floor(u),
-      b = Math.floor(v)
-    const i = b * gridSize + a
-    const dx = u - a,
-      dz = v - b
-    const h00 = heights[i],
-      h01 = heights[i + gridSize]
-    const h10 = heights[i + 1],
-      h11 = heights[i + gridSize + 1]
-    return dx + dz <= 1
-      ? h00 + dx * (h10 - h00) + dz * (h01 - h00)
-      : h11 + (1 - dx) * (h01 - h11) + (1 - dz) * (h10 - h11)
+    return interpolate(heights, gridSize, u, v)
   }
   // Level the mesh beneath each landmark. Otherwise the coarse elevation
   // grid can cover a plaza or leave a terrace jutting out of the hillside.
   for (const site of sites) {
+    if (survey && site.id === 'parque93') continue
     const base = ground(site.x, site.z)
     const footprint = footprintOf(site)
     const range = Math.ceil((footprint.radius + 140) / cellSize)
@@ -307,7 +320,25 @@ export function makeElevation(data: ArrayBuffer) {
       }
     }
   }
-  return ground
+  if (!survey) return ground
+  const { west, north, size, step } = parkGrid
+  const stride = size / step + 1
+  const samples = new Uint16Array(survey)
+  if (samples.length !== stride * stride) throw Error('Incomplete Parque 93 terrain')
+  const detail = Float32Array.from(samples, (cm, i) => {
+    const u = (i % stride) * step,
+      v = Math.floor(i / stride) * step
+    const edge = Math.min(u, size - u, v, size - v)
+    const t = Math.min(1, edge / 112)
+    const base = ground(west + u, north + v)
+    return base + (2500 + cm / 100 - base) * t * t * (3 - 2 * t)
+  })
+  return (x: number, z: number) => {
+    const u = x - west,
+      v = z - north
+    if (u <= 0 || v <= 0 || u >= size || v >= size) return ground(x, z)
+    return interpolate(detail, stride, u / step, v / step)
+  }
 }
 export type Ground = ReturnType<typeof makeElevation>
 
@@ -371,18 +402,19 @@ export function foundation(ground: Ground, x0: number, z0: number, x1: number, z
   sample(x1, z0)
   sample(x1, z1)
   sample(x0, z1)
-  const sx = Math.ceil(x0 / cellSize) * cellSize,
-    sz = Math.ceil(z0 / cellSize) * cellSize
-  for (let x = sx; x < x1; x += cellSize) {
+  const spacing = gridSpacing(x0, z0, x1, z1)
+  const sx = Math.ceil(x0 / spacing) * spacing,
+    sz = Math.ceil(z0 / spacing) * spacing
+  for (let x = sx; x < x1; x += spacing) {
     sample(x, z0)
     sample(x, z1)
-    for (let z = sz; z < z1; z += cellSize) sample(x, z)
+    for (let z = sz; z < z1; z += spacing) sample(x, z)
   }
-  for (let z = sz; z < z1; z += cellSize) {
+  for (let z = sz; z < z1; z += spacing) {
     sample(x0, z)
     sample(x1, z)
   }
-  for (let k = Math.ceil((x0 + z0) / cellSize) * cellSize; k < x1 + z1; k += cellSize) {
+  for (let k = Math.ceil((x0 + z0) / spacing) * spacing; k < x1 + z1; k += spacing) {
     const a = Math.max(x0, k - z1),
       b = Math.min(x1, k - z0)
     sample(a, k - a)

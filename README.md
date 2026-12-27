@@ -46,7 +46,9 @@ Use the clock to preview any time, including sunset and night. Selecting a time 
 
 ## Northern neighborhoods and bridges
 
-Select **Walk**, open the map and choose **North**. Plaza de Usaquén opens on the path facing Santa Bárbara. The western court and restaurant awnings are behind you. Parque de la 93 opens on the west terrace facing the lawn, palms and play area. Switch to **Fly** and choose either site to see the roofs from above.
+Select **Walk**, open the map and choose **North**. Plaza de Usaquén opens on the path facing Santa Bárbara. The western court and restaurant awnings are behind you. Parque de la 93 opens on the south path beside the west terrace. Walk east past the flower beds and palm garden to the playground, or follow the tactile strip on Calle 93A past the book kiosk. Switch to **Fly** and choose either site to see the roofs from above.
+
+Use `?site=parque93&mode=walk` to start at the park. The same link accepts `drive` and `fly` and any landmark ID in `src/geography.ts`. A link with just a valid site starts a flight. Unrecognized values leave the normal start screen in place.
 
 The simulator loads a 640 m square of aerial photography near each park. Building use comes from district records for each lot. The positions of individual entrances, storefronts, materials and signs are interpretations. If the photos are unavailable the original procedural surfaces remain visible.
 
@@ -72,6 +74,7 @@ Open the map with **M** or tap the minimap. Choose **North** to fly toward North
 - `src/scene.ts` assembles the renderer and camera. `src/main.ts` connects input, simulation and audio. `src/hud.ts` draws navigation and instruments. `src/minimap.ts` matches the player to a street and draws the local road network.
 - `tests/` exercises motion, loop recovery, clearance, boundary turns, landmark starts and the data files.
 - `src/district.ts` streams the northern surface textures. `src/lotUse.json` indexes the main use, street-level use and wall exposure by tile and record offset. `src/parkTrees.ts` builds leafy crowns around the landmark trees.
+- `src/park93.ts` aligns paths, planting and furniture with the shared elevation grid. `src/parkFacades.ts` adds shopfronts, the Salvio balconies and the Portobelo skylight to the streamed buildings.
 
 ## Rebuild the city data
 
@@ -87,11 +90,15 @@ python scripts/volumes.py /path/to/scratch
 
 After rebuilding the volumes, extract the [November 2026 UAECD Uso table](https://datosabiertos.bogota.gov.co/dataset/5f14e849-322a-4de9-9559-945f7f98fc01/resource/e9f0afaa-6eae-41ac-bde1-1809f600d8fd/download/tuso.dbf.11.26.zip) beside CONST.shp and run `python scripts/districts.py /path/to/scratch`. This refreshes the per-tile lot index and retrieves any missing 2048 × 2048 aerial JPEGs from the 2025 IDECA service. Keep the three Poly Haven textures in `public/world/north`. See [credits](public/credits.html) for sources.
 
+Run `python scripts/park93.py` to regenerate the local terrain from Bogotá’s 2025 elevation service. The optional argument is a cached 640 × 640 numeric TIFF of the same extent. The script smooths the one-metre samples and stores a 129 × 129 grid at four-metre spacing. The game blends the outer 112 m into the rest of the city. After regenerating building tiles, check the parcel offsets in `src/parkFacades.ts` against the current footprints and run `npm test`.
+
 The terrain script fetches Mapzen tiles. The buildings script extracts floor counts and oriented bounds. The city script samples one representative building per grid cell, draws the ground and map, and places trees. The roads script simplifies OSM streets, preserves junctions and encodes road names, approximate widths, directions and busways. The volumes script reads the same cadastral source and the finished street network. Run it from the repository root with Node available. It trims street and landmark clearances, simplifies the outlines to half-metre coordinates and groups parts by floor count. Each 768 m tile retains courtyard holes and separate roof levels. Five-storey and taller parts ship in `skyline.bin`. Nine adjacent low-rise tiles share one gzip-compressed file in `blocks/`.
 
 The shapes, heights and terrain are approximate. The façade materials, rooftop fittings, balconies and lighting are artistic interpretations. The downtown models use the [196 m height for Torre Colpatria](https://visitbogota.co/es/que-hacer-en-bogota/cultura/torre-colpatria) and the [216 m and 167 m heights for BD Bacatá](https://www.skyscrapercenter.com/complex/637). This is a game, unsuitable for real navigation.
 
 ## Credits
+
+Parque 93 uses [Bogotá’s 2025 ground model](https://datosabiertos.bogota.gov.co/dataset/modelo-digital-de-terreno-de-la-ciudad-de-bogota-ano-2025) and original geometry informed by [the park association’s directory](https://parque93.com/que-hacer/) and [Calle 93A photographs by mapeadora](https://api.panoramax.xyz/api/collections/fa3f5c7b-67c3-46fe-881a-d6c36af77ca2). Neither the experimental 2020 surface estimates nor the reconstructed street cloud ship with the game.
 
 The Santa Bárbara model in `src/usaquen.ts` uses [a view across the square](https://www.civitatis.com/es/bogota/visita-guiada-usaquen/) and [a photograph of the church entrance](https://www.besabine.com/en/things-to-do-in-bogota-go-off-the-beaten-path-and-visit-usaquen/) as visual references. The game includes original geometry and procedural materials.
 

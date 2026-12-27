@@ -28,17 +28,18 @@ export async function loadWorld(canvas: HTMLCanvasElement) {
     logarithmicDepthBuffer: true,
     powerPreference: 'high-performance',
   })
-  const [heights, buildings, trees, streetData, skyline, texture] = await Promise.all([
+  const [heights, buildings, trees, streetData, skyline, texture, survey] = await Promise.all([
     read('elevation.bin'),
     read('buildings.bin'),
     read('trees.bin'),
     read('streets.bin'),
     read('skyline.bin'),
     new THREE.TextureLoader().loadAsync('/world/ground.webp'),
+    read('north/ground93.bin').catch(() => undefined),
   ])
-  const ground = makeElevation(heights)
+  const ground = makeElevation(heights, survey)
   const worker = new Worker(new URL('./blocks.worker.ts', import.meta.url), { type: 'module' })
-  worker.postMessage({ heights }, [heights])
+  worker.postMessage({ heights, survey }, survey ? [heights, survey] : [heights])
   const scene = new THREE.Scene()
   const streets = new Streets(streetData, clearRunway)
   const camera = new THREE.PerspectiveCamera(52, 1, 0.65, 32000)

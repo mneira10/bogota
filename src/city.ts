@@ -1,3 +1,4 @@
+import { fitPark, parkFootings } from './park93.ts'
 import { parkLeaves } from './parkTrees.ts'
 import { casterLayer } from './shadows.ts'
 import * as THREE from 'three'
@@ -158,6 +159,7 @@ function landmarkSurface(site: Site, geometry: THREE.BufferGeometry) {
   const pos = geometry.getAttribute('position')
   for (let i = 0; i < pos.count; i += 3) {
     const y = pos.getY(i)
+    if (site.id === 'parque93' && y > 0.55) continue
     if (y <= 0 || y !== pos.getY(i + 1) || y !== pos.getY(i + 2)) continue
     const ax = pos.getX(i) + width / 2,
       az = pos.getZ(i) + depth / 2
@@ -227,7 +229,7 @@ export function createCity(
     ? createDistricts(scene, ground, appearance.walls, skyline, mark, undefined, worker, streetClearance)
     : undefined
   const collisions = collisionIndex(
-    buildings.byteLength / 8 + trees.byteLength / 4,
+    buildings.byteLength / 8 + trees.byteLength / 4 + parkFootings.length,
     (id) => districts?.replaces(id) ?? false,
   )
   function addBatches(data: ArrayBuffer, isTree: boolean) {
@@ -326,6 +328,13 @@ export function createCity(
     mesh.material.dispose()
     mesh.layers.enable(casterLayer)
     const { sample, heights, width, depth } = landmarkSurface(site, mesh.geometry)
+    if (site.id === 'parque93') {
+      fitPark(site, mesh.geometry, g.userData.sprays, ground)
+      const c = Math.cos(site.rotation),
+        s = Math.sin(site.rotation)
+      for (const [u, v, w, d] of parkFootings)
+        collisions.add(site.x + c * u + s * v, site.z - s * u + c * v, w, d, -site.rotation)
+    }
     const church = ['usaquen', 'monserrate', 'guadalupe', 'bolivar', 'lourdes', 'templo'].includes(site.id)
     mesh.material = appearance.landmark(
       heights,
@@ -345,11 +354,18 @@ export function createCity(
     g.rotation.y = site.rotation
     g.scale.setScalar(site.scale)
     scene.add(g)
+    // The leaf cutouts extend above the solid branches. Include their
+    // actual upper bound, already adjusted for the slope, in flight assist.
+    if (site.id === 'parque93') crown?.model.geometry.computeBoundingBox()
+    const crownTop = y + (crown?.model.geometry.boundingBox?.max.y ?? 0) * site.scale
     for (let dx = -Math.ceil(radius / 24); dx <= Math.ceil(radius / 24); dx++)
       for (let dz = -Math.ceil(radius / 24); dz <= Math.ceil(radius / 24); dz++) {
         const x = site.x + dx * 24,
           z = site.z + dz * 24
-        if (distance(x, z) <= 18) mark(x, z, y + site.height * site.scale, 0)
+        if (distance(x, z) <= 18) {
+          const base = site.id === 'parque93' ? ground(x, z) : y
+          mark(x, z, Math.max(crownTop, base + site.height * site.scale), 0)
+        }
       }
     return { site, radius, sample, crown }
   })

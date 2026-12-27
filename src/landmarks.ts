@@ -1,7 +1,8 @@
+import { parque93 } from './park93.ts'
 import { usaquen } from './usaquen.ts'
 import { unicentro, lourdes } from './north.ts'
 import { virgilio, salitre, dorado } from './west.ts'
-import { northPoint, templo, parque93, simon, arena } from './citySites.ts'
+import { northPoint, templo, simon, arena } from './citySites.ts'
 import type * as THREE from 'three'
 import {
   Site,

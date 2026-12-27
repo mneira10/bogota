@@ -81,10 +81,10 @@ export class Explorer {
         this.z = z + 7 * Math.sin(destination.rotation) + 1.8 * Math.cos(destination.rotation)
         this.heading = -destination.rotation
       } else if (destination?.id === 'parque93') {
-        // From the west terrace, look down the lawn toward the palms.
-        this.x = x - 48 * Math.cos(destination.rotation)
-        this.z = z + 48 * Math.sin(destination.rotation)
-        this.heading = Math.PI / 2 - destination.rotation
+        // Start on the south promenade, with the west terrace and lawn on the left.
+        this.x = x - 56 * Math.cos(destination.rotation) + 9.8 * Math.sin(destination.rotation)
+        this.z = z + 56 * Math.sin(destination.rotation) + 9.8 * Math.cos(destination.rotation)
+        this.heading = Math.PI / 2 - destination.rotation - 0.135
       } else if (destination) {
         // Choose an open position on the landmark grounds, facing the model.
         search: for (const r of [24, 45, 70, 110, 170, 230])

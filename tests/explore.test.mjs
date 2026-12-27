@@ -12,7 +12,7 @@ import { Traffic } from '../src/traffic.ts'
 
 const read = (name) => readFileSync('public/world/' + name + '.bin').buffer
 const streets = new Streets(read('streets'), clearRunway)
-const ground = makeElevation(read('elevation'))
+const ground = makeElevation(read('elevation'), read('north/ground93'))
 const city = createCity(
   new THREE.Scene(),
   ground,

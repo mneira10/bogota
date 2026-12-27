@@ -4,7 +4,7 @@ import { loadWorld } from './scene.ts'
 import { Flight, clamp } from './flight.ts'
 import { EngineSound } from './engine.ts'
 import { createHud, initInterface, setMode, element, iconButton } from './hud.ts'
-import type { Site } from './geography.ts'
+import { sites, type Site } from './geography.ts'
 
 async function main() {
   initInterface()
@@ -402,9 +402,21 @@ async function main() {
   window.addEventListener('resize', () => {
     if (dialog) world.render(flight, 0, time, !active, view, clock.tick(0), player)
   })
-  world.render(flight, 0, 0, true, 0, clock.tick(0))
+  // A shared landmark link opens in the requested mode without first
+  // streaming the downtown tiles. Unknown destinations keep the title screen.
+  const params = new URLSearchParams(location.search)
+  const target = sites.find((s) => s.id === params.get('site'))
+  const mode = params.get('mode') ?? 'fly'
+  if (target && (mode === 'walk' || mode === 'drive')) {
+    const explorer = new Explorer()
+    if (explorer.start(world, mode, target, target)) {
+      player = explorer
+      enter()
+    }
+  } else if (target && mode === 'fly') reset(target)
+  world.render(flight, 0, 0, !active, 0, clock.tick(0), player)
   hud.update()
-  document.body.dataset.state = 'ready'
+  if (!active) document.body.dataset.state = 'ready'
   requestAnimationFrame(frame)
 }
 main().catch((error) => {

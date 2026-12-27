@@ -1,3 +1,4 @@
+import { parkSigns } from './parkFacades.ts'
 import { aerialShader } from './district.ts'
 import { landscapeNoise } from './sky.ts'
 import { streetShade, streetLight } from './shadows.ts'
@@ -17,7 +18,7 @@ function shopAtlas() {
   if (typeof document === 'undefined') return null
   const canvas = document.createElement('canvas')
   canvas.width = 512
-  canvas.height = 1024
+  canvas.height = 2048
   const ctx = canvas.getContext('2d')!
   ctx.font = 'bold 40px sans-serif'
   ctx.textAlign = 'center'
@@ -41,6 +42,10 @@ function shopAtlas() {
     'COCINA ANDINA',
   ]
   names.forEach((name, i) => ctx.fillText(name, 256, i * 64 + 47))
+  parkSigns.forEach((name, i) => {
+    ctx.font = i === 3 ? 'italic bold 48px serif' : 'bold 40px sans-serif'
+    ctx.fillText(name, 256, (i + 16) * 64 + 47, 478)
+  })
   return new THREE.CanvasTexture(canvas)
 }
 
@@ -282,7 +287,8 @@ export function materials(district?: Record<string, THREE.IUniform>) {
           float y = coord.y*size.y-5.;
           float x = coord.x*size.x;
           bool surveyed=style.z>=3.;
-          float business=floor(style.z/10.);
+          float profile=floor(style.z/100.);
+          float business=mod(floor(style.z/10.),10.);
           float useCode=mod(style.z,10.);
           bool party=useCode==9.;
           bool doorFace=!surveyed || business>0.;
@@ -465,7 +471,16 @@ export function materials(district?: Record<string, THREE.IUniform>) {
               sign=seed<.5?vec3(.02,.065,.053):vec3(.104,.038,.02);
               choice+=8.;
             }
-            float ink=texture2D(signs,vec2(uv.x,1.-(choice+1.-(y-2.72)/.93)/16.)).a;
+            float signU=uv.x;
+            if(profile>0.){
+              choice=15.+profile;
+              signU=.5+(x-size.x*.5)/(profile==4.?6.:8.);
+              sign=profile==3.?vec3(.017,.091,.24):
+                   profile==7.?vec3(.22,.055,.024):
+                   profile==4.?vec3(.29,.115,.078):vec3(.025,.032,.033);
+            }
+            float ink=texture2D(signs,vec2(signU,1.-(choice+1.-(y-2.72)/.93)/32.)).a;
+            if(signU<0.||signU>1.)ink=0.;
             color = mix(sign,vec3(1.,.93,.80),ink) * (illumination+.58*night);
             if(y>3.52 || y<2.79) color*=.36;
           }
@@ -528,6 +543,7 @@ export function materials(district?: Record<string, THREE.IUniform>) {
     heightMap.needsUpdate = true
     return new THREE.ShaderMaterial({
       fog: true,
+      defines: park && !church ? { PARK_93: 1 } : {},
       uniforms: {
         ...uniforms,
         park: { value: park },
@@ -543,11 +559,17 @@ export function materials(district?: Record<string, THREE.IUniform>) {
       uniform vec3 sunDirection;
       varying vec3 localPos;
       varying vec2 localSun;
+      #ifdef PARK_93
+        attribute float aboveGround;
+      #endif
       void main(){
         world=(modelMatrix*vec4(position,1.)).xyz;
         side=normalize(mat3(modelMatrix)*normal);
         tint=color;
         localPos=position;
+        #ifdef PARK_93
+          localPos.y=aboveGround;
+        #endif
         localSun=vec2(dot(sunDirection,normalize(modelMatrix[0].xyz)),
                       dot(sunDirection,normalize(modelMatrix[2].xyz)));
         coord=abs(normal.y)>.72?position.xz:(abs(normal.x)>.7?position.zy:position.xy);
@@ -635,6 +657,30 @@ export function materials(district?: Record<string, THREE.IUniform>) {
               color*=mix(vec3(.84,.97,1.15),vec3(1.2,.92,.74),hash(floor(coord/vec2(.65,.395))));
             }
           }
+          #ifdef PARK_93
+            if(height<.28 && !grass && side.y>.9 && abs(localPos.z)>32.8){
+              // Small alternating concrete pavers and tactile guides on the
+              // broad sidewalks along Calle 93A and Calle 93B.
+              vec2 st=localPos.xz;
+              float guide=abs(abs(st.y)-34.2);
+              float rib=abs(fract(st.y*23.)-.5);
+              textureScale=masonry(st,vec2(.22,.112),.003)+.12*fleck;
+              if(guide<.19){
+                color*=vec3(.43,.47,.5);
+                textureScale=.72+.29*smoothstep(.1,.19,rib);
+              }
+            }
+            if(grass && height<.46 && side.y>.9){
+              float edge=abs(localPos.z);
+              float shade=texture2D(grain,localPos.xz*.037).r;
+              color*=mix(vec3(.63,.75,.55),vec3(.44,.6,.44),smoothstep(8.,15.,edge))*(.83+shade*.32);
+            }
+            if(height>.28 && height<8. && abs(side.y)<.48 && abs(tint.r-.127)<.008 && abs(tint.g-.08)<.009){
+              vec2 bark=vec2(coord.x,localPos.y);
+              float split=texture2D(grain,bark*vec2(1.8,.13)).r;
+              color*=.44+split*.65+.27*texture2D(grain,bark*.6).g;
+            }
+          #endif
           if(park && church && height>6. && side.y>.58 && tint.r>tint.g*2.1){
             vec2 tiles=localPos.xz*vec2(4.5,3.2);
             float rib=cos(tiles.x*6.283);

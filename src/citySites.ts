@@ -1,5 +1,3 @@
-import { planeTree } from './parkTrees.ts'
-import { bench, lamppost } from './usaquen.ts'
 import { shoreline } from './geography.ts'
 import { ShapeUtils, Vector2 } from 'three'
 import { type Site, type Point, tau, stone, dark, gold, trees, wall } from './site.ts'
@@ -74,100 +72,6 @@ export function templo(s: Site) {
   s.round(0, 0.9, 54, 8, 8, 1, marble, 20)
   s.round(0, 1.9, 54, 7, 7, 0.2, 0x5bc3c1, 20)
   s.round(0, 2, 54, 1, 0.5, 3, wall)
-}
-
-function palm(s: Site, x: number, z: number, h: number) {
-  s.round(x, 0.36, z, 0.29, 0.14, h, 0x927457, 9)
-  for (let i = 0; i < 14; i++) {
-    const a = i * 2.4 + x,
-      u = Math.cos(a),
-      v = Math.sin(a)
-    const length = 3.25 + 0.48 * Math.sin(i + z)
-    const point = (t: number, side: number): Point => {
-      const w = Math.sin(t * Math.PI) * 0.38 * side
-      return [
-        x + u * t * length - v * w,
-        h + 0.32 + t * ((i % 3) + 2.7) - 4 * t * t - 0.25 * Math.abs(side),
-        z + v * t * length + u * w,
-      ]
-    }
-    for (let j = 0; j < 9; j++) {
-      const t = j / 9,
-        k = t + 0.1
-      for (const side of [-1, 1]) {
-        const a = point(t, 0),
-          b = point(k, 0),
-          c = point(k, side),
-          d = point(t, side)
-        const tint = i % 2 ? 0x658139 : 0x416b32
-        s.face(a, b, c, tint, d)
-        s.face(d, c, b, 0x3f602d, a)
-      }
-    }
-  }
-}
-
-export function parque93(s: Site) {
-  // The western plaza opens onto a long lawn. The eastern end has a
-  // narrower palm garden, fountain terrace, and a blue play court.
-  s.box(0, -1, 0, 170, 1.25, 78, 0xaf8673)
-  s.box(0, 0.245, 0, 157, 0.084, 68, 0x64804b)
-  for (const side of [-1, 1]) {
-    s.box(0, 0.31, side * 10.7, 148, 0.078, 2.75, 0xc8b8a2)
-    s.box(0, 0.32, side * 30, 157, 0.083, 3.1, 0xc4b4a3)
-    s.box(side * 59, 0.305, 0, 3.2, 0.081, 62, 0xd4c2a8)
-    for (let i = 0; i < 13; i++) {
-      const x = -70 + i * 11.5 + Math.sin(6 * i + side) * 2
-      planeTree(
-        s,
-        x,
-        side * (18 + Math.sin(i * 1.76 + side) * 4),
-        12.1 + 3.7 * Math.cos(i * 2.6 + side),
-        0.32,
-      )
-      if (i % 2 === 0) {
-        planeTree(s, x + 4.2, side * 26, 13 + 3.2 * Math.sin(i + side), 0.32)
-        lamppost(s, x, side * 12.5)
-      }
-      if (i % 3 !== 0) bench(s, x, side * 12.54, side)
-    }
-    for (const x of [-74, 75])
-      planeTree(s, x, side * 7, x === -74 && side === 1 ? 22.85 : 15 + 1.7 * side, 0.34)
-  }
-  s.box(-3, 0.312, 0, 3, 0.102, 60, 0xd8cab2)
-  s.box(-52, 0.322, 0, 15, 0.117, 21, 0xbba995)
-  s.box(43, 0.325, 0, 18, 0.1, 20, 0xcfb699)
-  for (let i = 0; i < 6; i++) palm(s, 10 + (i % 3) * 7, i < 3 ? -4 : 4, 6.5 + 2.3 * Math.cos(i * 2.76))
-  for (let i = 0; i < 3; i++) {
-    const z = (i - 1) * 5.2
-    s.round(43, 0.41, z, 2.48, 2.48, 0.36, 0x998d7a, 24)
-    s.round(43, 0.765, z, 2.17, 2.17, 0.048, 0x4a888b, 24)
-    s.round(43, 0.81, z, 0.09, 0.03, 0.87, 0xc5e5ea, 8)
-  }
-  // Timber climbing frames, a rope ladder, monkey bars and a pair of slides.
-  s.round(63, 0.33, 0, 10.8, 10.8, 0.105, 0x679aaf, 36)
-  for (const z of [-3.5, 3.5]) {
-    s.round(62, 0.427, z, 3.12, 3.12, 0.04, 0xa6c7c7, 24)
-    for (const dx of [-1.15, 1.15])
-      for (const dz of [-1, 1]) s.round(63 + dx, 0.44, z + dz, 0.102, 0.102, 3.1, 0x815034, 8)
-    s.box(63, 2.26, z, 2.49, 0.16, 2.2, 0xaf7b43)
-    for (let i = 0; i < 7; i++) s.box(64.25, 0.64 + i * 0.29, z, 0.12, 0.086, 1.75, 0xc09145)
-    s.box(60.27, 1.34, z, 4.02, 0.16, 1.18, 0xd5a04e, 0, 0.51)
-    for (const k of [-1, 1]) s.box(60.27, 1.44, z + k * 0.6, 4.02, 0.21, 0.085, 0xac5841, 0, 0.51)
-    s.round(63, 3.52, z, 2.03, 0.15, 0.86, 0x317878, 4)
-  }
-  for (let i = 0; i < 8; i++) s.box(63, 3.17, -2.5 + i * 0.71, 1.6, 0.065, 0.064, 0xa95b37)
-  for (const x of [-65, -47, 48]) {
-    const z = x === 48 ? -15 : 17
-    s.round(x, 0.3, z, 0.055, 0.055, 2.39, 0x453328)
-    s.round(x, 2.65, z, 2.26, 0.1, 0.62, x === -47 ? 0x295c58 : 0xe9d8ae, 12)
-    s.round(x, 0.97, z, 0.89, 0.89, 0.086, 0x9a6037, 16)
-    for (const k of [-1, 1]) {
-      s.box(x + 1.28 * k, 0.35, z, 0.12, 0.42, 0.12, dark)
-      s.box(x + 1.28 * k, 0.77, z, 0.48, 0.072, 0.52, 0xb98c6a)
-      s.box(x + 1.51 * k, 0.79, z, 0.055, 0.44, 0.52, 0xac7040)
-    }
-  }
 }
 
 export function arena(s: Site) {
