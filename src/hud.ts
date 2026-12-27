@@ -1,3 +1,4 @@
+import { createMinimap, locateStreet, type Location } from './minimap.ts'
 import { Vector3 } from 'three'
 import {
   createElement,
@@ -102,7 +103,6 @@ export function setMode(mode: Mode) {
   for (const id of ['fly', 'drive', 'walk']) element(id).setAttribute('aria-pressed', String(mode === id))
   element('mode-name').textContent = flying ? 'Free flight' : driving ? 'Taxi' : 'On foot'
   element('speed-label').textContent = flying ? 'Airspeed' : 'Speed'
-  element('street').hidden = flying
   element('guide-title').textContent = flying
     ? 'Flight controls'
     : driving
@@ -163,13 +163,14 @@ let filter: Filter = 'All'
 let markers: Marker[] = []
 let highlighted: Site | undefined
 const pointer = new Path2D('M0 -17 L13 14 L0 8 L-13 14 Z')
-function drawMap(f: Flight | Explorer, visited: Set<string>, large: boolean, world: World) {
+type LocalMap = { draw: ReturnType<typeof createMinimap>; diameter: number; location: Location }
+function drawMap(f: Flight | Explorer, visited: Set<string>, large: boolean, local?: LocalMap) {
   const player = 'mode' in f ? f : undefined
   const canvas = large ? chart : mapCanvas
   const ctx = canvas.getContext('2d')!
   const size = canvas.width
   const layout = large ? chartLayout(f, filter, size) : undefined
-  const radius = layout?.radius ?? (player ? (player.mode === 'drive' ? 330 : 140) : 2750)
+  const radius = layout?.radius ?? (player ? (player.mode === 'drive' ? 300 : 130) : local ? 1000 : 2750)
   const cx = layout?.cx ?? f.x
   const cz = layout?.cz ?? f.z
   const factor = size / (2 * radius)
@@ -186,17 +187,16 @@ function drawMap(f: Flight | Explorer, visited: Set<string>, large: boolean, wor
   ctx.fillStyle = '#32859a'
   ctx.fill(water)
   ctx.restore()
-  if (!large && player) {
-    ctx.lineCap = 'round'
-    for (const s of world.streets.nearby(cx, cz, radius * 1.43)) {
-      ctx.strokeStyle = s.bus ? '#de8b74' : '#d3dad5'
-      ctx.lineWidth = Math.max(2, s.half * 1.5 * factor)
-      ctx.beginPath()
-      ctx.moveTo(sx(s.x), sy(s.z))
-      ctx.lineTo(sx(s.x + s.dx * s.length), sy(s.z + s.dz * s.length))
-      ctx.stroke()
-    }
-    if (player.parked) {
+  if (local) {
+    local.draw(
+      ctx,
+      f,
+      radius,
+      local.diameter,
+      local.location,
+      player?.parked ? [...sites, player.parked] : sites,
+    )
+    if (player?.parked) {
       ctx.fillStyle = '#ffca35'
       ctx.strokeStyle = '#162d34'
       ctx.lineWidth = 3
@@ -269,6 +269,44 @@ function drawMap(f: Flight | Explorer, visited: Set<string>, large: boolean, wor
 }
 
 export function createHud(world: World, actor: () => Flight | Explorer, startAt: (site: Site) => void) {
+  const minimap = element('minimap')
+  const caption = element('street')
+  const street = element('street-name')
+  const local: LocalMap = { draw: createMinimap(world.streets), diameter: 110, location: { name: '' } }
+  new ResizeObserver(([entry]) => {
+    if (entry.contentRect.width) local.diameter = entry.contentRect.width
+  }).observe(mapCanvas)
+  let sampled: { x: number; z: number; elapsed: number } | undefined
+  function drawRadar() {
+    const f = actor()
+    if (document.body.dataset.state !== 'flying') {
+      drawMap(f, visited, false)
+      return
+    }
+    if ('mode' in f) {
+      local.location = f.location
+      sampled = undefined
+    } else if (!sampled || f.elapsed < sampled.elapsed || Math.hypot(f.x - sampled.x, f.z - sampled.z) > 18) {
+      // Limit label changes at flying speed. A reset or map jump resolves immediately.
+      const previous =
+        sampled && f.elapsed >= sampled.elapsed && Math.hypot(f.x - sampled.x, f.z - sampled.z) < 60
+          ? local.location.name
+          : ''
+      local.location = f.runwayMode
+        ? { name: 'Aeropuerto El Dorado' }
+        : locateStreet(world.streets, f, 'fly', previous)
+      sampled = { x: f.x, z: f.z, elapsed: f.elapsed }
+    }
+    const { name, near } = local.location
+    const title = (near ? 'Near ' : '') + name
+    if (street.textContent !== title) {
+      caption.hidden = false
+      street.textContent = title
+      minimap.setAttribute('aria-label', 'Open city map · ' + title)
+      minimap.title = title + ' · City map (M)'
+    }
+    drawMap(f, visited, false, local)
+  }
   let visited = new Set<string>()
   try {
     const saved = JSON.parse(localStorage.getItem('bogota:visited') || '[]')
@@ -303,7 +341,7 @@ export function createHud(world: World, actor: () => Flight | Explorer, startAt:
     if (highlighted === site) return
     highlighted = site
     for (const label of labels) label.btn.classList.toggle('highlight', label.site === site)
-    drawMap(actor(), visited, true, world)
+    drawMap(actor(), visited, true)
   }
   const filters = (['All', ...regions] as const).map((region) => {
     const button = document.createElement('button')
@@ -352,7 +390,6 @@ export function createHud(world: World, actor: () => Flight | Explorer, startAt:
   function update() {
     const flight = actor()
     const explorer = 'mode' in flight ? flight : undefined
-    if (explorer) element('street-name').textContent = explorer.streetName
     const { x, y, z, heading, throttle, speed } = flight
     const degrees = (((heading / radians) % 360) + 360) % 360
     const headingText = String(Math.round(degrees) % 360).padStart(3, '0') + '°'
@@ -423,7 +460,7 @@ export function createHud(world: World, actor: () => Flight | Explorer, startAt:
       label.distance.textContent = d < 1000 ? Math.round(d) + ' m' : (d / 1000).toFixed(1) + ' km'
     }
     element('notice').textContent = performance.now() < until ? notice : flight.assistance
-    drawMap(actor(), visited, false, world)
+    drawRadar()
   }
   function showMap() {
     highlighted = undefined
@@ -433,11 +470,11 @@ export function createHud(world: World, actor: () => Flight | Explorer, startAt:
       btn.classList.remove('highlight')
     }
     element('destinations').scrollTop = 0
-    drawMap(actor(), visited, true, world)
+    drawMap(actor(), visited, true)
     element('found').textContent = visited.size + ' of ' + sites.length + ' discovered.'
   }
   map.onload = () => {
-    drawMap(actor(), visited, false, world)
+    drawRadar()
     showMap()
   }
   return { update, toast, showMap }

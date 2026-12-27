@@ -1,3 +1,4 @@
+import { locateStreet, type Location } from './minimap.ts'
 import { approach, clamp, limit, northLimit, type Inputs } from './flight.ts'
 import type { Ground, Site } from './geography.ts'
 import { along, distanceTo, project, type Streets, type Street } from './streets.ts'
@@ -36,7 +37,10 @@ export class Explorer {
   elapsed = 0
   distance = 0
   mode: StreetMode = 'drive'
-  streetName = ''
+  location: Location = { name: 'Bogotá' }
+  get streetName() {
+    return this.location.name
+  }
   parked?: Pose
   destination?: Site
   assistance = ''
@@ -128,13 +132,7 @@ export class Explorer {
 
   private locate(city: City) {
     const s = city.streets.nearest(this.x, this.z)
-    const named = s?.name || [...city.streets.nearby(this.x, this.z, 16)].find((r) => r.name && !r.bus)?.name
-    this.streetName =
-      this.destination &&
-      this.mode === 'walk' &&
-      Math.hypot(this.x - this.destination.x, this.z - this.destination.z) < 28
-        ? this.destination.name
-        : named || this.destination?.name || 'Bogotá'
+    this.location = locateStreet(city.streets, this, this.mode, this.streetName)
     this.onRoad = city.streets.clearance(this.x, this.z) < 1.1
     this.lane = this.onRoad ? s : undefined
     this.nextSign = this.elapsed + 0.18

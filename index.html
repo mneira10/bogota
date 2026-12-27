@@ -98,7 +98,6 @@
           <label for="altitude"><i data-icon="altitude"></i>Altitude</label>
           <div><output id="altitude">2,980</output> m</div>
         </div>
-        <div id="street" hidden><i data-icon="pin"></i><output id="street-name"></output></div>
         <div id="power">
           <label for="throttle">Throttle</label>
           <div class="bar"><div id="fill"></div></div>
@@ -121,6 +120,7 @@
       <button id="minimap" aria-label="Open city map" title="City map (M)">
         <canvas id="radar" width="384" height="384"></canvas>
         <div id="north">N</div>
+        <span id="street" class="glass" hidden><i data-icon="pin"></i><span id="street-name"></span></span>
         <div class="map-launch"><i data-icon="map"></i></div>
       </button>
       <div id="touch">

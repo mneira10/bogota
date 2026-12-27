@@ -937,7 +937,7 @@ dialog:has(#chart:not([hidden])) {
     display: none;
   }
   [data-state='flying'] #minimap {
-    width: 90px;
+    width: 112px;
     bottom: calc(var(--bottom) + 135px);
   }
   #stick {
@@ -996,8 +996,7 @@ dialog:has(#chart:not([hidden])) {
   #notice {
     top: 21%;
   }
-  #minimap,
-  [data-state='flying'] #minimap {
+  #minimap {
     width: 84px;
   }
   #power {
@@ -1111,8 +1110,7 @@ dialog:has(#chart:not([hidden])) {
   color: var(--ink);
 }
 #modes svg,
-#clock svg,
-#street svg {
+#clock svg {
   width: 17px;
   height: 17px;
 }
@@ -1231,20 +1229,31 @@ dialog:has(#chart:not([hidden])) {
   font-weight: 450;
   color: #cedee5;
 }
+[data-state='flying'] #minimap {
+  margin-bottom: 37px;
+}
 #street {
-  grid-column: 1/-1;
+  position: absolute;
+  top: calc(100% + 10px);
+  right: -3px;
+  width: max-content;
+  min-width: calc(100% + 6px);
+  max-width: min(235px, 58vw);
+  padding: 6px 11px;
   display: flex;
+  justify-content: center;
   align-items: center;
-  gap: 7px;
-  margin-top: 12px;
-  border-top: 1px solid #fff3;
-  padding-top: 10px;
-  font-weight: 650;
-  font-size: 14px;
-  min-width: 0;
+  gap: 6px;
+  background: rgba(11, 34, 48, 0.9);
+  border-radius: 16px;
+  line-height: 16px;
+  font-weight: 720;
+  font-size: 13px;
 }
 #street svg {
   flex: none;
+  width: 15px;
+  height: 15px;
 }
 #street-name {
   white-space: nowrap;
@@ -1302,9 +1311,9 @@ body:not([data-mode='fly']) #power {
     height: 50px;
   }
   #street {
-    margin-top: 6px;
-    padding-top: 6px;
+    padding: 5px 9px;
     font-size: 12px;
+    gap: 4px;
   }
   #start-area .primary {
     white-space: nowrap;
@@ -1362,18 +1371,26 @@ body:not([data-mode='fly']) #power {
   }
 }
 @media (pointer: coarse) {
-  [data-state='flying'] #street {
-    font-size: 11px;
-    gap: 3px;
-    padding-top: 4px;
-    margin-top: 4px;
+  [data-state='flying'] #minimap {
+    margin-bottom: 16px;
   }
-  [data-state='flying'] #street svg {
+  #street svg {
     width: 13px;
     height: 13px;
   }
 }
 @media (max-height: 520px) {
+  [data-state='flying'] #minimap {
+    width: 94px;
+    margin-bottom: 0;
+  }
+  #street {
+    top: auto;
+    bottom: 3px;
+    right: calc(100% + 7px);
+    min-width: 0;
+    max-width: min(210px, 39vw);
+  }
   #daylight {
     top: calc(var(--top) + 84px);
     padding: 7px 12px;

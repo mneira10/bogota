@@ -40,6 +40,8 @@ Vite outputs a static site in `dist/`. No API key, backend or live tile service 
 
 On touchscreens, use the left stick to steer. The + and − buttons adjust throttle in flight or move forward and back on the ground. Tap the footprints or car button to leave or return to your taxi. Drag to look around.
 
+The minimap highlights your street in gold and labels nearby roads. In flight it shows a named road beneath you. On the ground, “Near” marks a street a short distance away. When you leave the street for a plaza or park, the caption can show the landmark name.
+
 Use the clock to preview any time, including sunset and night. Selecting a time freezes the clock. Enable the cycle to advance one day every 12 minutes of simulation time.
 
 ## Flight and runway practice
@@ -59,7 +61,7 @@ Open the map with **M** or tap the minimap. Choose **North** to fly toward North
 - `src/flight.ts`, `src/runway.ts` and `src/airport.ts` handle the aircraft, runway geometry and assisted approaches.
 - `src/streets.ts` clips roads against landmark plots and indexes the remaining segments. `src/roads.ts` joins adjacent curbs and `src/drape.ts` splits the pavement along the terrain triangles. `src/traffic.ts` moves cars and buses along connected segments.
 - `src/explore.ts` handles driving, parking and walking. The taxi uses lane alignment and following assistance. Buildings and trees have approximate collision bounds. Traffic is decorative at crossings. Bridges and tunnels share a single terrain surface.
-- `src/scene.ts` assembles the renderer and camera. `src/main.ts` connects input, simulation and audio. `src/hud.ts` draws navigation and instruments.
+- `src/scene.ts` assembles the renderer and camera. `src/main.ts` connects input, simulation and audio. `src/hud.ts` draws navigation and instruments. `src/minimap.ts` matches the player to a street and draws the local road network.
 - `tests/` exercises motion, loop recovery, clearance, boundary turns, landmark starts and the data files.
 
 ## Rebuild the city data
