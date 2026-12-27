@@ -1,7 +1,8 @@
 import * as THREE from 'three'
-import { type Ground, sites } from './geography.ts'
+import { type Ground, sites, footprintOf } from './geography.ts'
 import { createLandmark } from './landmarks.ts'
 
+const footprints = sites.map(footprintOf)
 const tileSize = 768
 const tileKey = (x: number, z: number) => Math.floor(x / tileSize) * 100 + Math.floor(z / tileSize)
 const tower = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0)
@@ -95,7 +96,16 @@ function addBatches(
   for (let i = 0; i < words.length; i += stride) {
     const x = words[i],
       z = words[i + 1]
-    if (sites.some((s) => Math.abs(s.x - x) < s.radius && Math.abs(s.z - z) < s.radius)) continue
+    const padding = isTree ? 2 : Math.min(26, Math.max(bytes[2 * i + 4], bytes[2 * i + 5]) * 0.36)
+    if (
+      footprints.some(
+        ({ site, radius, distance }) =>
+          Math.abs(site.x - x) < radius + padding &&
+          Math.abs(site.z - z) < radius + padding &&
+          distance(x, z) < padding,
+      )
+    )
+      continue
     const key = tileKey(x, z) + (!isTree && bytes[i * 2 + 7] > 5 ? 10000 : 0)
     if (!groups.has(key)) groups.set(key, [])
     groups.get(key)!.push(i)
@@ -155,14 +165,20 @@ export function createCity(scene: THREE.Scene, ground: Ground, buildings: ArrayB
     ...addBatches(scene, buildings, ground, false, mark),
     ...addBatches(scene, trees, ground, true, mark),
   ]
-  for (const site of sites) {
+  for (const { site, radius, distance } of footprints) {
     const g = createLandmark(site.id)
     const y = ground(site.x, site.z)
     g.position.set(site.x, y, site.z)
     g.rotation.y = site.rotation
     g.scale.setScalar(site.scale)
     scene.add(g)
-    mark(site.x, site.z, y + site.height * site.scale, site.radius * 0.65)
+    for (let dx = -Math.ceil(radius / 24); dx <= Math.ceil(radius / 24); dx++) {
+      for (let dz = -Math.ceil(radius / 24); dz <= Math.ceil(radius / 24); dz++) {
+        const x = site.x + dx * 24,
+          z = site.z + dz * 24
+        if (distance(x, z) <= 18) mark(x, z, y + site.height * site.scale, 0)
+      }
+    }
   }
   return {
     obstacle: (x: number, z: number) => obstacles.get(Math.floor(x / 24) * 2000 + Math.floor(z / 24)) || 0,

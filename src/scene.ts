@@ -66,7 +66,11 @@ export async function loadWorld(canvas: HTMLCanvasElement) {
       look.pitch = approach(look.pitch, 0, 4, dt)
     }
     offset = ready ? -0.145 : approach(offset, 0, 2.5, dt)
-    const elevation = view === 2 ? 0 : view === 1 ? 0.44 : 0.26
+    // Look down during a landmark approach to keep low plazas above the wings.
+    const remaining = Math.max(0, flight.approachDistance - flight.distance)
+    const arrival = THREE.MathUtils.smoothstep(remaining, 0, 450)
+    const angle = Math.atan2(360, Math.max(remaining, 610))
+    const elevation = view === 2 ? 0 : view === 1 ? 0.44 : 0.26 + arrival * (angle - 0.08)
     const follow = view === 2 ? 1 : 0.64
     const inclination = pitch * follow + loopAngle + look.pitch
     orbit.set(inclination - elevation, -heading - offset - look.yaw, -bank * 0.14, 'YXZ')
@@ -77,7 +81,6 @@ export async function loadWorld(canvas: HTMLCanvasElement) {
     const depression = view === 2 ? 0.065 : elevation - 0.147
     camera.rotation.set(inclination - depression, orbit.y, -bank * (view === 2 ? 0.78 : 0.14), 'YXZ')
     sky(camera, time)
-    renderer.render(scene, camera)
     // Adapt the drawing buffer on high-DPI devices while preserving crisp DOM instruments.
     if (!ready && dt > 0 && pixelRatio > 0.8) {
       timeSampled += dt
@@ -89,6 +92,7 @@ export async function loadWorld(canvas: HTMLCanvasElement) {
         timeSampled = frames = 0
       }
     }
+    renderer.render(scene, camera)
   }
   return { render, camera, ground, obstacle: city.obstacle, look }
 }

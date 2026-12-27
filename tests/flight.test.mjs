@@ -41,7 +41,10 @@ test('reset interrupts maneuvers and points toward each selected landmark', () =
     assert.equal(f.loopAngle, 0)
     assert.ok(f.y > ground(f.x, f.z) + 350)
     assert.ok(
-      Math.hypot(f.x + Math.sin(f.heading) * 1400 - site.x, f.z - Math.cos(f.heading) * 1400 - site.z) < 1,
+      Math.hypot(
+        f.x + Math.sin(f.heading) * (site.approachDistance ?? 1400) - site.x,
+        f.z - Math.cos(f.heading) * (site.approachDistance ?? 1400) - site.z,
+      ) < 1,
     )
     assert.ok(Math.abs(f.y - ground(site.x, site.z)) < 800)
   }

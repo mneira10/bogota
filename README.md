@@ -1,6 +1,6 @@
 # Bogotá Flight Simulator
 
-Explore Bogotá in a yellow prop plane, from the towers of Centro Internacional to the summit of Monserrate. Take a free flight, fly a loop, or open the map to start near one of seven landmarks. Discoveries are saved locally on the device.
+Explore Bogotá in a yellow prop plane, from the towers of Centro Internacional to the summit of Monserrate. Take a free flight, fly a loop, or open the map to start near one of 18 landmarks. Discoveries are saved locally on the device.
 
 ## Run
 
@@ -32,7 +32,9 @@ Vite outputs a static site in `dist/`. No API key, backend or live tile service 
 | Toggle engine audio, instruments or fullscreen | U, I or F |
 | Controls | H |
 
-On touchscreens, tap Start flight and use the left stick to steer. The + and − buttons adjust speed. Clearance assist lifts the plane over obstacles. It turns back toward the city at the edge of the 22 km square play area.
+On touchscreens, tap Start flight and use the left stick to steer. The + and − buttons adjust speed. Clearance assist lifts the plane over obstacles. It turns back toward the city at the edge of the play area, which spans 22 km east to west and 22.75 km north to south.
+
+Open the map with **M** or tap the minimap. Choose **North** to fly toward North Point, Templo de Bogotá, Unicentro, Plaza de Usaquén, Parque de la 93 or Basílica de Lourdes. The **West** filter includes El Dorado airport, the Simón Bolívar park lake, Biblioteca Virgilio Barco, the Salitre Mágico Ferris wheel El Campín stadium and the nearby concert arena. **Central** covers the original downtown sights and the two hilltop sanctuaries. Tap a pin or its name to fly there.
 
 ## Project layout
 

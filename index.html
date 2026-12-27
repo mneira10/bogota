@@ -120,9 +120,10 @@
       <section id="chart">
         <span class="eyebrow">Bogotá · Colombia</span>
         <h1>City map</h1>
+        <div id="regions" role="group" aria-label="Filter landmarks by area"></div>
         <div id="atlas">
-          <canvas id="chart-map" width="880" height="880"></canvas>
-          <div id="destinations"></div>
+          <canvas id="chart-map" aria-label="Map of landmark flight starts" width="880" height="880"></canvas>
+          <div id="destinations" aria-label="Landmark flight starts"></div>
         </div>
         <p>Select a landmark to start a new flight nearby. <span id="found"></span></p>
       </section>

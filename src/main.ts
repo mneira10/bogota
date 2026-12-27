@@ -43,7 +43,7 @@ async function main() {
     world.look.pitch = world.look.yaw = 0
     close()
     start()
-    hud.toast(site ? 'Approaching ' + site.name : 'Flight restarted')
+    hud.toast(site ? '' : 'Flight restarted')
   }
   function show(id: string) {
     clearInput()

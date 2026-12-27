@@ -600,7 +600,31 @@ footer a {
   color: inherit;
 }
 dialog:has(#chart:not([hidden])) {
-  width: min(660px, 93vw);
+  width: min(800px, 94vw);
+}
+#regions {
+  display: flex;
+  gap: 4px;
+  background: #061d2e88;
+  border-radius: 12px;
+  padding: 4px;
+  margin: 0 0 16px;
+}
+#regions button {
+  transition: transform 0.15s;
+  flex: 1;
+  font-size: 14px;
+  font-weight: 750;
+  height: 36px;
+  border-radius: 9px;
+  color: #d7e8f1;
+}
+#regions button:hover {
+  background: #ffffff14;
+}
+#regions button[aria-pressed='true'] {
+  background: var(--gold);
+  color: var(--ink);
 }
 #atlas {
   display: flex;
@@ -608,12 +632,18 @@ dialog:has(#chart:not([hidden])) {
   align-items: center;
 }
 #chart-map {
-  width: 55%;
+  width: min(54%, 50dvh);
   border-radius: 16px;
   border: 1px solid #ffffff66;
 }
 #destinations {
+  position: relative;
   flex: 1;
+  overflow-y: auto;
+  max-height: min(397px, 50dvh);
+  scrollbar-width: thin;
+  scrollbar-color: #ffffff63 transparent;
+  padding: 3px;
 }
 #destinations button {
   width: 100%;
@@ -636,7 +666,8 @@ dialog:has(#chart:not([hidden])) {
   background: var(--gold);
   font: 600 12px var(--mono);
 }
-#destinations button:hover {
+#destinations button:hover,
+#destinations button.highlight {
   background: #ffffff1c;
 }
 #destinations .seen span {
@@ -844,13 +875,19 @@ dialog:has(#chart:not([hidden])) {
     display: block;
     margin: 0 auto 10px;
   }
+  #regions button {
+    font-size: 12px;
+  }
   #destinations {
     display: grid;
-    grid-template-columns: repeat(2, 1fr);
+    height: 26dvh;
+    align-content: start;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 2px;
   }
   #destinations button {
     padding: 5px 0;
+    min-height: 40px;
     font-size: 12px;
     gap: 4px;
   }
@@ -995,6 +1032,29 @@ dialog:has(#chart:not([hidden])) {
   }
   #atlas {
     display: flex;
+  }
+  #destinations {
+    display: block;
+    max-height: 56dvh;
+  }
+  dialog:has(#chart:not([hidden])) {
+    padding: 16px;
+  }
+  #chart h1 {
+    font-size: 22px;
+    margin: 0 0 8px;
+  }
+  #chart .eyebrow {
+    display: none;
+  }
+  #regions {
+    margin: 0 0 8px;
+  }
+  #regions button {
+    height: 28px;
+  }
+  #chart-map {
+    max-height: 56dvh;
   }
 }
 @media (max-width: 355px) {

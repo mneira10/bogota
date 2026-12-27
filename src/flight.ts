@@ -2,6 +2,7 @@ import type { Ground, Site } from './geography.ts'
 
 export const radians = Math.PI / 180
 export const limit = 11000
+export const northLimit = 11750
 export const start = { x: 2780, z: 400, y: 2980, heading: 159 * radians }
 export const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x))
 export const approach = (value: number, target: number, rate: number, dt: number) =>
@@ -22,6 +23,8 @@ export class Flight {
   distance = 0
   elapsed = 0
   loopAngle = 0
+  destination?: Site
+  approachDistance = 0
   private loopTime = -1
   private loopRadius = 0
   private loopBase = 0
@@ -31,9 +34,11 @@ export class Flight {
   reset(site?: Site, ground?: Ground) {
     Object.assign(this, new Flight())
     if (site && ground) {
-      this.heading = 112 * radians
-      this.x = site.x - Math.sin(this.heading) * 1400
-      this.z = site.z + Math.cos(this.heading) * 1400
+      this.destination = site
+      this.heading = site.heading * radians
+      this.approachDistance = site.approachDistance ?? 1400
+      this.x = site.x - Math.sin(this.heading) * this.approachDistance
+      this.z = site.z + Math.cos(this.heading) * this.approachDistance
       this.y = Math.max(ground(this.x, this.z) + 360, ground(site.x, site.z) + site.height + 120)
     }
   }
@@ -47,12 +52,12 @@ export class Flight {
 
   step(dt: number, input: Inputs, surface: Surface) {
     this.elapsed += dt
-    const edge = Math.max(Math.abs(this.x), Math.abs(this.z))
+    const zLimit = this.z < 0 ? northLimit : limit
     const outward =
       (Math.abs(this.x) > limit && this.x * Math.sin(this.heading) > 0) ||
-      (Math.abs(this.z) > limit && this.z * -Math.cos(this.heading) > 0)
+      (Math.abs(this.z) > zLimit && this.z * -Math.cos(this.heading) > 0)
     if (outward) this.returning = true
-    if (edge < limit - 100) this.returning = false
+    if (Math.abs(this.x) < limit - 100 && Math.abs(this.z) < zLimit - 100) this.returning = false
     this.assistance = this.returning ? 'Returning to the city' : ''
     this.throttle = clamp(this.throttle + input.power * dt * 0.36, 0, 1)
     const home = Math.atan2(-this.x, this.z) - this.heading

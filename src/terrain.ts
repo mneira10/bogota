@@ -6,6 +6,19 @@ export function makeTerrain(ground: Ground, texture: THREE.Texture) {
   texture.anisotropy = 4
   const half = ((gridSize - 1) / 2) * cellSize
   const material = new THREE.MeshLambertMaterial({ map: texture, vertexColors: true, flatShading: true })
+  // The elevation grid extends beyond the painted city. Fade to vegetation
+  // before the last texel so roads never streak across the distant hills.
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <map_fragment>',
+      `
+      #include <map_fragment>
+      vec2 edge = abs(vMapUv - 0.5);
+      float outside = smoothstep(0.492, 0.5, max(edge.x,edge.y));
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.218,0.347,0.107), outside);
+    `,
+    )
+  }
   const group = new THREE.Group()
   const green = new THREE.Color()
   // Keep each patch independently cullable outside the camera frustum.
