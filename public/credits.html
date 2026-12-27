@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Data credits · Bogotá Flight Simulator</title>
+    <link rel="icon" href="/mark.svg" />
+    <style>
+      body {
+        background: #102d3e;
+        color: #f2f6f7;
+        font:
+          1rem/1.65 system-ui,
+          sans-serif;
+        padding: 4vw;
+        max-width: 42rem;
+        margin: auto;
+      }
+      h1,
+      h2 {
+        line-height: 1.1;
+        margin-top: 1.6em;
+      }
+      a {
+        color: #ffce47;
+      }
+    </style>
+  </head>
+  <body>
+    <a href="/">← Bogotá Flight Simulator</a>
+    <h1>Data credits</h1>
+    <h2>Buildings</h2>
+    <p>
+      <a href="https://datosabiertos.bogota.gov.co/dataset/construccion">Construcción. Bogotá D.C.</a> by
+      Unidad Administrativa Especial de Catastro Distrital (UAECD), November 2026, under
+      <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. We simplified footprints into
+      oriented rectangles, grouped nearby lots, and estimated heights from floor counts. The façades and
+      landmark models are artistic interpretations.
+    </p>
+    <h2>Streets, parks and water</h2>
+    <p>
+      Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, available
+      under the <a href="https://opendatacommons.org/licenses/odbl/1-0/">Open Database License</a>. We used
+      the <a href="https://download.bbbike.org/osm/bbbike/Bogota/">BBBike Bogotá extract</a> for the map,
+      ground layer and tree placement. The derived <a href="/world/trees.bin">tree coordinates</a> are
+      available under the same license. Each pair of little-endian signed 16-bit integers represents metres
+      east and south of 4.63° N, 74.1° W.
+    </p>
+    <h2>Terrain</h2>
+    <p>
+      SRTM data courtesy of the U.S. Geological Survey, via
+      <a href="https://registry.opendata.aws/terrain-tiles/">Mapzen terrain tiles on AWS</a>. We resampled the
+      surface to a 64 m grid, smoothed elevation noise, leveled landmark sites and exaggerated the ridges.
+    </p>
+    <p>
+      All distances, altitudes and controls are intended for play. This simulation is unsuitable for
+      navigation or flight training.
+    </p>
+  </body>
+</html>

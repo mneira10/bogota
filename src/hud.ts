@@ -1,0 +1,282 @@
+import { Vector3 } from 'three'
+import {
+  createElement,
+  Keyboard,
+  VolumeX,
+  Volume2,
+  Camera,
+  Maximize,
+  Minimize,
+  Pause,
+  Play,
+  Gauge,
+  Mountain,
+  Map,
+  X,
+  RotateCcw,
+  RotateCw,
+  Plus,
+  Minus,
+  MapPin,
+  CircleCheck,
+} from 'lucide'
+import { mapRadius, sites, type Site } from './geography.ts'
+import { radians, type Flight } from './flight.ts'
+import type { World } from './scene.ts'
+
+export const element = (id: string) => document.getElementById(id)!
+const icons = {
+  keyboard: Keyboard,
+  muted: VolumeX,
+  sound: Volume2,
+  camera: Camera,
+  expand: Maximize,
+  shrink: Minimize,
+  pause: Pause,
+  play: Play,
+  speed: Gauge,
+  altitude: Mountain,
+  map: Map,
+  close: X,
+  reset: RotateCcw,
+  loop: RotateCw,
+  plus: Plus,
+  minus: Minus,
+}
+export function iconButton(id: string, icon: keyof typeof icons, label: string) {
+  const button = element(id)
+  button.title = label
+  button.setAttribute('aria-label', label)
+  button.replaceChildren(createElement(icons[icon]))
+}
+
+const bindings = [
+  ['Climb / descend', 'W', 'S'],
+  ['Turn left / right', 'A', 'D'],
+  ['Throttle up / down', '↑', '↓'],
+  ['Fly a loop', 'L'],
+  ['Switch camera', 'C'],
+  ['City map', 'M'],
+  ['Sound', 'U'],
+  ['Reset flight', 'R'],
+  ['Hide instruments', 'I'],
+  ['Pause / resume', 'Space'],
+]
+export function initInterface() {
+  document.querySelectorAll<HTMLElement>('[data-icon]').forEach((el) => {
+    el.replaceWith(createElement(icons[el.dataset.icon as keyof typeof icons]))
+  })
+  document.querySelector('.bindings')!.innerHTML = bindings
+    .map(
+      ([name, ...keys]) =>
+        '<div><span>' + name + '</span>' + keys.map((k) => '<kbd>' + k + '</kbd>').join('') + '</div>',
+    )
+    .join('')
+}
+
+const map = new Image()
+map.src = '/world/map.webp'
+const mapCanvas = element('radar') as HTMLCanvasElement
+const chart = element('chart-map') as HTMLCanvasElement
+const compassPoints = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']
+const plane = new Path2D(
+  'M0 -21 Q4 -20 4 -13 L4 -6 L18 3 L18 8 L4 4 L3 14 L8 18 L8 21 L0 19 L-8 21 L-8 18 L-3 14 L-4 4 L-18 8 L-18 3 L-4 -6 L-4 -13 Q-4 -20 0 -21',
+)
+
+const markers: { x: number; y: number; site: Site }[] = []
+function drawMap(f: Flight, visited: Set<string>, large: boolean) {
+  const canvas = large ? chart : mapCanvas
+  const ctx = canvas.getContext('2d')!
+  const size = canvas.width
+  const radius = large
+    ? Math.max(4400, Math.abs(f.x - 3400) / 2 + 1700, Math.abs(f.z - 1250) / 2 + 3500)
+    : 2750
+  const cx = large ? (f.x + 3400) / 2 : f.x
+  const cz = large ? (f.z + 1250) / 2 : f.z
+  const factor = size / (2 * radius)
+  const sx = (x: number) => (x - cx) * factor + size / 2
+  const sy = (z: number) => (z - cz) * factor + size / 2
+  ctx.fillStyle = '#345a50'
+  ctx.fillRect(0, 0, size, size)
+  if (map.naturalWidth) {
+    ctx.drawImage(map, sx(-mapRadius), sy(-mapRadius), mapRadius * 2 * factor, mapRadius * 2 * factor)
+  }
+  if (!large) {
+    ctx.save()
+    ctx.translate(size / 2, size / 2)
+    ctx.rotate(f.heading)
+    ctx.fillStyle = '#ffda5945'
+    ctx.beginPath()
+    ctx.moveTo(0, 0)
+    ctx.arc(0, 0, size / 2, -2.06, -1.08)
+    ctx.fill()
+    ctx.restore()
+    ctx.strokeStyle = '#fcffff40'
+    ctx.lineWidth = 2
+    ctx.beginPath()
+    ctx.arc(size / 2, size / 2, size * 0.32, 0, Math.PI * 2)
+    ctx.stroke()
+  }
+  if (large) markers.length = 0
+  for (const [i, site] of sites.entries()) {
+    const x = sx(site.x)
+    let y = sy(site.z)
+    if (large) {
+      // Separate nearby downtown pins so each can be tapped independently.
+      const delta = y < size / 2 ? 48 : -48
+      while (markers.some((m) => Math.hypot(m.x - x, m.y - y) < 48)) y += delta
+      markers.push({ x, y, site })
+    }
+    ctx.beginPath()
+    ctx.arc(x, y, large ? 22 : 7, 0, Math.PI * 2)
+    ctx.fillStyle = visited.has(site.id) ? '#91ebac' : '#ffca35'
+    ctx.fill()
+    ctx.strokeStyle = '#162d34'
+    ctx.lineWidth = 3
+    ctx.stroke()
+    if (large) {
+      ctx.font = 'bold 28px sans-serif'
+      ctx.fillStyle = '#132937'
+      ctx.textAlign = 'center'
+      ctx.fillText(String(i + 1), x, y + 10)
+    }
+  }
+  ctx.save()
+  ctx.translate(sx(f.x), sy(f.z))
+  ctx.rotate(f.heading)
+  ctx.scale(1.35, 1.35)
+  ctx.fillStyle = '#fff'
+  ctx.strokeStyle = '#102637'
+  ctx.lineWidth = 4
+  ctx.lineJoin = 'round'
+  ctx.stroke(plane)
+  ctx.fill(plane)
+  ctx.restore()
+}
+
+export function createHud(world: World, flight: Flight, startAt: (site: Site) => void) {
+  let visited = new Set<string>()
+  try {
+    const saved = JSON.parse(localStorage.getItem('bogota:visited') || '[]')
+    visited = new Set(sites.filter((s) => saved.includes(s.id)).map((s) => s.id))
+  } catch {
+    /* Storage may be disabled. */
+  }
+  const ticks = Array.from({ length: 27 }, () => {
+    const tick = document.createElement('span')
+    element('tape').append(tick)
+    return tick
+  })
+  const labels = sites.map((site, i) => {
+    const node = document.createElement('div')
+    node.className = 'poi'
+    node.innerHTML = '<div class="pin">' + site.name + '<span></span></div>'
+    const pin = node.firstElementChild!
+    pin.prepend(createElement(visited.has(site.id) ? CircleCheck : MapPin))
+    element('labels').append(node)
+    const btn = document.createElement('button')
+    btn.innerHTML = '<span>' + (i + 1) + '</span>' + site.name
+    btn.classList.toggle('seen', visited.has(site.id))
+    btn.onclick = () => startAt(site)
+    element('destinations').append(btn)
+    const position = new Vector3(site.x, world.ground(site.x, site.z) + site.height * site.scale, site.z)
+    return { node, site, position, btn, pin, distance: node.querySelector('span')! }
+  })
+  const markerAt = (e: MouseEvent) => {
+    const bounds = chart.getBoundingClientRect()
+    const x = ((e.clientX - bounds.left) * chart.width) / bounds.width
+    const y = ((e.clientY - bounds.top) * chart.height) / bounds.height
+    return markers.find((m) => Math.hypot(m.x - x, m.y - y) < 26)
+  }
+  chart.onmousemove = (e) => {
+    const marker = markerAt(e)
+    chart.style.cursor = marker ? 'pointer' : 'default'
+    chart.title = marker?.site.name ?? ''
+  }
+  chart.onclick = (e) => {
+    const marker = markerAt(e)
+    if (marker) startAt(marker.site)
+  }
+  const v = new Vector3()
+  const number = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
+  let notice = '',
+    until = 0
+  function toast(message: string) {
+    notice = message
+    until = performance.now() + 2400
+  }
+  function update() {
+    const { x, y, z, heading, throttle, speed } = flight
+    const degrees = (((heading / radians) % 360) + 360) % 360
+    const headingText = String(Math.round(degrees) % 360).padStart(3, '0') + '°'
+    element('heading').textContent = headingText
+    const left = Math.floor(degrees / 5) * 5 - 65
+    for (let i = 0; i < ticks.length; i++) {
+      const tick = ticks[i],
+        value = left + i * 5
+      const normalized = (value + 360) % 360
+      const isCardinal = normalized % 45 === 0
+      tick.className = isCardinal ? 'major cardinal' : normalized % 15 === 0 ? 'major' : ''
+      tick.textContent = isCardinal
+        ? compassPoints[normalized / 45]
+        : normalized % 15 === 0
+          ? String(normalized)
+          : ''
+      tick.style.left = 50 + (value - degrees) * 0.9 + '%'
+    }
+    element('altitude').textContent = number.format(y)
+    element('speed').textContent = String(Math.round(speed * 3.6))
+    const power = Math.round(throttle * 100) + '%'
+    element('throttle').textContent = power
+    element('fill').style.width = power
+    const placed: { x: number; y: number }[] = []
+    for (const label of labels) {
+      const { site, position, node, pin } = label
+      const d = Math.hypot(site.x - x, site.z - z)
+      if (flight.distance > 50 && d < 380 && Math.abs(position.y - y) < 650 && !visited.has(site.id)) {
+        visited.add(site.id)
+        toast('Discovered ' + site.name + ' · ' + visited.size + '/' + sites.length)
+        pin.firstChild!.replaceWith(createElement(CircleCheck))
+        label.btn.classList.add('seen')
+        try {
+          localStorage.setItem('bogota:visited', JSON.stringify([...visited]))
+        } catch {
+          /* Session only. */
+        }
+      }
+      v.copy(position).project(world.camera)
+      const px = ((1 + v.x) * innerWidth) / 2,
+        py = ((1 - v.y) * innerHeight) / 2
+      const compact = innerWidth < 875 || innerHeight < 560
+      const space = compact ? 83 : 108
+      const top = innerWidth < 640 ? 177 : innerHeight < 520 ? 110 : 153
+      const hide =
+        v.z > 1 ||
+        v.z < -1 ||
+        d > 5400 ||
+        py < top ||
+        py > innerHeight * 0.61 ||
+        px < space ||
+        px > innerWidth - space ||
+        placed.length >= (innerWidth < 640 ? 1 : 2) ||
+        placed.some((p) => Math.abs(p.x - px) < space * 2 && Math.abs(p.y - py) < 95)
+      node.hidden = hide
+      if (hide) continue
+      placed.push({ x: px, y: py })
+      node.style.transform =
+        'translate(' + Math.round(px) + 'px,' + Math.round(py) + 'px) translate(-50%,-100%)'
+      label.distance.textContent = d < 1000 ? Math.round(d) + ' m' : (d / 1000).toFixed(1) + ' km'
+    }
+    element('notice').textContent = performance.now() < until ? notice : flight.assistance
+    drawMap(flight, visited, false)
+  }
+  function showMap() {
+    drawMap(flight, visited, true)
+    element('found').textContent = visited.size + ' of ' + sites.length + ' discovered.'
+  }
+  map.onload = () => {
+    drawMap(flight, visited, false)
+    showMap()
+  }
+  return { update, toast, showMap }
+}

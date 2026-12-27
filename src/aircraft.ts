@@ -1,0 +1,284 @@
+import * as THREE from 'three'
+
+type Point = [number, number, number]
+
+const gold = 0xffb50b
+const honey = 0xe78a08
+const navy = 0x10263b
+const ivory = 0xfff3d4
+const alloy = 0xa5b6bf
+const rubber = 0x232737
+
+// Bake all fixed parts and their paint into a single mesh.
+class Airframe {
+  private positions: number[] = []
+  private colors: number[] = []
+
+  private paint(color: number, count: number) {
+    const { r, g, b } = new THREE.Color(color)
+    for (let i = 0; i < count; i++) this.colors.push(r, g, b)
+  }
+
+  quad(a: Point, b: Point, c: Point, d: Point, color: number) {
+    this.positions.push(...a, ...b, ...c, ...a, ...c, ...d)
+    this.paint(color, 6)
+  }
+
+  private part(geometry: THREE.BufferGeometry, color: number) {
+    const { position } = geometry.attributes
+    const indices = geometry.index
+    const count = indices?.count ?? position.count
+    for (let i = 0; i < count; i++) {
+      const j = indices ? indices.getX(i) : i
+      this.positions.push(position.getX(j), position.getY(j), position.getZ(j))
+    }
+    this.paint(color, count)
+    geometry.dispose()
+  }
+
+  oval(center: Point, radii: Point, color: number) {
+    this.part(new THREE.SphereGeometry(1, 14, 8).scale(...radii).translate(...center), color)
+  }
+
+  rod(a: Point, b: Point, radius: number, color: number, endRadius = radius) {
+    const start = new THREE.Vector3(...a)
+    const delta = new THREE.Vector3(...b).sub(start)
+    const center = start.addScaledVector(delta, 0.5)
+    const geometry = new THREE.CylinderGeometry(endRadius, radius, delta.length(), radius > 0.1 ? 20 : 7)
+    geometry.applyQuaternion(
+      new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), delta.normalize()),
+    )
+    this.part(geometry.translate(center.x, center.y, center.z), color)
+  }
+
+  mesh() {
+    const geometry = new THREE.BufferGeometry()
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(this.positions, 3))
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(this.colors, 3))
+    geometry.computeVertexNormals()
+    return new THREE.Mesh(
+      geometry,
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        side: THREE.DoubleSide,
+        flatShading: true,
+        roughness: 0.48,
+        metalness: 0.08,
+      }),
+    )
+  }
+}
+
+// Each station gives the longitudinal position, half-width and three heights.
+// Keeping the beltline separate lets the livery follow the tapered tail.
+type Station = [z: number, width: number, floor: number, belt: number, roof: number]
+const fuselage: Station[] = [
+  [-3.08, 0.46, -0.38, 0.03, 0.42],
+  [-2.97, 0.54, -0.46, 0.08, 0.49],
+  [-2.38, 0.6, -0.53, 0.14, 0.53],
+  [-1.65, 0.68, -0.63, 0.15, 0.54],
+  [-1.53, 0.69, -0.67, 0.16, 0.56],
+  [-0.97, 0.75, -0.72, 0.17, 1.1],
+  [0.12, 0.75, -0.67, 0.17, 1.1],
+  [0.22, 0.75, -0.65, 0.17, 1.1],
+  [0.48, 0.73, -0.62, 0.17, 1.06],
+  [1.18, 0.6, -0.47, 0.14, 0.45],
+  [1.3, 0.57, -0.45, 0.13, 0.4],
+  [2.48, 0.35, -0.28, 0.09, 0.26],
+  [3.68, 0.145, -0.14, 0.045, 0.15],
+  [4.02, 0.095, -0.09, 0.04, 0.09],
+  [4.12, 0, 0, 0, 0],
+]
+
+function cabin(body: Airframe, side: number) {
+  const section = ([z, width, floor, belt, roof]: Station) =>
+    [
+      [0, 1],
+      [0.42, 0.98],
+      [0.72, 0.91],
+      [0.88, 0.77],
+      [0.97, 0.5],
+      [1, 0.1],
+      [1, 0],
+      [1, -0.06],
+      [0.992, -0.23],
+      [0.98, -0.31],
+      [0.968, -0.36],
+      [0.91, -0.58],
+      [0.74, -0.8],
+      [0.43, -0.955],
+      [0, -1],
+    ].map(([x, y]): Point => [width * x * side, belt + y * (y > 0 ? roof - belt : belt - floor), z])
+
+  const sections = fuselage.map(section)
+  for (let i = 1; i < sections.length; i++) {
+    const a = sections[i - 1],
+      b = sections[i]
+    for (let j = 0; j < a.length - 1; j++) {
+      let color = gold
+      if ([5, 6, 8, 9].includes(i) && j < 5) {
+        color = [0x2a526b, 0x1e4056, 0x16334e, 0x162f40, 0x11293e][j]
+      } else if (j === 6 || j === 8) color = ivory
+      else if (j === 7 || j === 9) color = navy
+      else if (j > 11) color = honey
+      body.quad(a[j], a[j + 1], b[j + 1], b[j], color)
+    }
+  }
+  // Front pillars, rear glazing frames, door handles and engine air intakes.
+  for (const i of [4, 5, 8, 9]) {
+    const s = sections[i]
+    for (let j = 0; j < 5; j++) body.rod(s[j], s[j + 1], 0.029, gold)
+  }
+  body.rod(sections[4][2], sections[5][2], 0.031, gold)
+  body.rod(sections[8][2], sections[9][2], 0.033, gold)
+  body.rod([side * 0.76, 0.21, -0.23], [side * 0.76, 0.21, -0.04], 0.022, alloy)
+  body.oval([side * 0.29, 0.14, -3.082], [0.145, 0.095, 0.025], navy)
+}
+
+// A shared cambered airfoil for the wings, stabilizer and fin.
+// Each row starts a painted band that runs to the next station.
+type WingStation = [
+  span: number,
+  leading: number,
+  trailing: number,
+  height: number,
+  thickness: number,
+  paint: number,
+]
+const wing: WingStation[] = [
+  [0, -1.82, 0.31, 1.1, 0.24, gold],
+  [0.77, -1.82, 0.31, 1.1, 0.24, gold],
+  [3.25, -1.78, 0.25, 1.22, 0.2, gold],
+  [4.13, -1.73, 0.18, 1.27, 0.18, navy],
+  [4.22, -1.72, 0.17, 1.275, 0.18, gold],
+  [4.31, -1.71, 0.16, 1.28, 0.18, navy],
+  [4.63, -1.67, 0.12, 1.3, 0.17, ivory],
+  [4.85, -1.64, 0.1, 1.31, 0.16, gold],
+  [5.42, -1.56, 0.03, 1.34, 0.14, navy],
+  [5.58, -1.42, -0.09, 1.38, 0.11, navy],
+  [5.66, -1.17, -0.32, 1.4, 0, navy],
+]
+const stabilizer: WingStation[] = [
+  [0, 2.47, 4.03, 0, 0.12, gold],
+  [1.36, 2.9, 3.98, 0.03, 0.09, navy],
+  [1.54, 2.95, 3.97, 0.035, 0.08, ivory],
+  [1.66, 2.99, 3.96, 0.04, 0.08, gold],
+  [1.93, 3.09, 3.91, 0.05, 0.075, navy],
+  [2.04, 3.25, 3.79, 0.05, 0, navy],
+]
+const fin: WingStation[] = [
+  [0, 1.98, 4.09, 0, 0.24, gold],
+  [0.34, 2.93, 4.14, 0, 0.19, gold],
+  [0.85, 3.3, 4.19, 0, 0.15, 0xcf233d],
+  [0.94, 3.34, 4.2, 0, 0.15, 0x0047a7],
+  [1.03, 3.38, 4.21, 0, 0.14, 0xffd322],
+  [1.21, 3.46, 4.23, 0, 0.14, ivory],
+  [1.29, 3.51, 4.24, 0, 0.13, navy],
+  [1.39, 3.62, 4.24, 0, 0.1, navy],
+  [1.43, 3.74, 4.2, 0, 0, navy],
+]
+
+function airfoil(body: Airframe, stations: WingStation[], side: number) {
+  const profile =
+    side === 0
+      ? [
+          [0, 0],
+          [0.1, 0.4],
+          [0.32, 0.5],
+          [0.71, 0.31],
+          [0.73, 0.3],
+          [1, 0.2],
+          [1, -0.2],
+          [0.73, -0.3],
+          [0.71, -0.31],
+          [0.32, -0.5],
+          [0.1, -0.4],
+          [0, 0],
+        ]
+      : [
+          [0, 0],
+          [0.035, 0.39],
+          [0.12, 0.62],
+          [0.32, 0.74],
+          [0.71, 0.42],
+          [0.73, 0.41],
+          [1, 0.08],
+          [1, -0.08],
+          [0.32, -0.26],
+          [0.09, -0.22],
+          [0, 0],
+        ]
+  const sections = stations.map(([span, leading, trailing, height, thick]) =>
+    profile.map(([u, v]): Point => {
+      const z = leading + (trailing - leading) * u
+      return side === 0 ? [v * thick, span, z] : [span * side, height + v * thick, z]
+    }),
+  )
+  for (let i = 1; i < sections.length; i++) {
+    const a = sections[i - 1],
+      b = sections[i]
+    for (let j = 0; j < a.length - 1; j++) {
+      const paint = stations[i - 1][5]
+      const seam = side === 0 ? j === 3 || j === 7 : j === 4
+      const color = seam && paint === gold ? 0xb86709 : paint
+      body.quad(a[j], a[j + 1], b[j + 1], b[j], color)
+    }
+  }
+}
+
+function undercarriage(body: Airframe, side: number) {
+  const hub = (offset: number): Point => [(1.25 + offset) * side, -1.08, -1.16]
+  const axle = hub(0)
+  const post: Point = [side * 0.55, -0.43, -0.64]
+  for (const z of [-1.34, -0.06]) {
+    body.rod(post, [side * 3.42, 1.23, z], 0.048, gold, 0.035)
+  }
+  body.rod([side * 0.45, -0.5, -1.4], axle, 0.075, navy, 0.045)
+  body.rod([side * 0.43, -0.51, -0.15], axle, 0.045, alloy)
+  body.rod(hub(-0.12), hub(0.12), 0.32, rubber)
+  body.oval(axle, [0.16, 0.35, 0.35], rubber)
+  body.rod(hub(-0.166), hub(0.166), 0.16, alloy)
+  body.oval(hub(0.166), [0.027, 0.11, 0.11], gold)
+}
+
+export function createAircraft() {
+  const model = new THREE.Group()
+  const body = new Airframe()
+  for (const side of [-1, 1]) {
+    cabin(body, side)
+    airfoil(body, wing, side)
+    airfoil(body, stabilizer, side)
+    undercarriage(body, side)
+    // Fuel caps and the break between each flap and aileron.
+    body.oval([side * 1.12, 1.29, -1.16], [0.072, 0.02, 0.072], alloy)
+    body.rod([side * 3.25, 1.304, -0.3], [side * 3.25, 1.236, 0.25], 0.01, honey)
+    body.oval([side * 5.62, 1.395, -0.75], [0.065, 0.052, 0.13], side < 0 ? 0xfc3224 : 0x2cffa3)
+  }
+  airfoil(body, fin, 0)
+  body.oval([0, 1.43, 4.05], [0.052, 0.063, 0.074], 0xff3217)
+  body.rod([0, 1.23, -0.12], [0, 1.58, 0.05], 0.031, navy, 0.012)
+  body.rod([0, -0.1, 3.51], [0, -0.38, 3.88], 0.042, alloy)
+  body.oval([0, -0.38, 3.88], [0.072, 0.145, 0.145], rubber)
+  body.rod([-0.075, -0.38, 3.88], [0.075, -0.38, 3.88], 0.066, alloy)
+  body.rod([0, 0, -3.09], [0, 0, -3.04], 0.48, honey)
+  body.oval([0, 0, -3.22], [0.23, 0.23, 0.34], navy)
+
+  const blades = new Airframe()
+  for (const side of [-1, 1]) {
+    blades.oval([0, side * 0.62, 0], [0.094, 0.66, 0.027], navy)
+    blades.oval([0, side * 1.2, 0], [0.054, 0.093, 0.028], ivory)
+  }
+  const propeller = blades.mesh()
+  propeller.position.z = -3.2
+  propeller.material.transparent = true
+  propeller.material.forceSinglePass = true
+  model.add(body.mesh(), propeller)
+
+  let previousTime = 0
+  function animate(elapsedSeconds: number, speedMps: number) {
+    propeller.rotation.z += (elapsedSeconds - previousTime) * (37 + speedMps * 0.75)
+    propeller.material.opacity = THREE.MathUtils.clamp(1 - speedMps / 60, 0.25, 1)
+    previousTime = elapsedSeconds
+  }
+  return { model, animate }
+}
