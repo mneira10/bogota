@@ -1,7 +1,9 @@
+import { Explorer, type StreetMode } from './explore.ts'
+import { createClock } from './daylight.ts'
 import { loadWorld } from './scene.ts'
 import { Flight, clamp } from './flight.ts'
 import { EngineSound } from './engine.ts'
-import { createHud, initInterface, element, iconButton } from './hud.ts'
+import { createHud, initInterface, setMode, element, iconButton } from './hud.ts'
 import type { Site } from './geography.ts'
 
 async function main() {
@@ -12,7 +14,10 @@ async function main() {
   const engine = new EngineSound()
   const keys = new Set<string>()
   const panel = element('panel') as HTMLDialogElement
-  const hud = createHud(world, flight, reset)
+  let player: Explorer | undefined
+  const actor = () => player ?? flight
+  const clock = createClock()
+  const hud = createHud(world, actor, reset)
   const stick = element('stick')
   const touch = { turn: 0, climb: 0, power: 0 }
   let active = false,
@@ -31,36 +36,112 @@ async function main() {
     stick.firstElementChild!.removeAttribute('style')
     world.look.dragging = false
   }
+  function sound(muted: boolean) {
+    const p = actor()
+    engine.update(p.throttle, Math.abs(p.speed), muted, player?.mode)
+  }
   function start() {
+    element('hud').hidden = false
     document.body.dataset.state = 'flying'
     active = true
     last = performance.now()
   }
-  function reset(site?: Site) {
-    flight.reset(site, world.ground)
+  function enter(message = '') {
     clearInput()
     view = 0
     world.look.pitch = world.look.yaw = 0
+    clock.toggle(false)
     close()
+    setMode(player?.mode ?? 'fly')
     start()
-    hud.toast(site ? '' : 'Flight restarted')
+    hud.toast(message)
+  }
+  function reset(site?: Site) {
+    if (player) {
+      if (!player.start(world, player.mode, site, site)) {
+        hud.toast('No clear road nearby')
+        close()
+        return
+      }
+    } else flight.reset(site, world.ground)
+    enter(site ? '' : player ? 'Back downtown' : 'Flight restarted')
+  }
+  function street(mode: StreetMode) {
+    if (player?.mode === mode) return
+    const previous = player?.mode
+    if (player) player.switchMode(world)
+    else {
+      const p = new Explorer()
+      if (!p.start(world, mode, active ? flight : undefined)) {
+        hud.toast('No clear road nearby')
+        return
+      }
+      player = p
+    }
+    const mobile = matchMedia('(pointer:coarse)').matches
+    enter(
+      previous === 'drive'
+        ? 'Parked · Explore on foot'
+        : previous === 'walk'
+          ? 'Back in your taxi'
+          : mode === 'drive'
+            ? mobile
+              ? 'Drive with the stick'
+              : 'W / S to drive · A / D to steer'
+            : 'Drag to look around',
+    )
+  }
+  function launch(kind: 'free' | 'takeoff' | 'landing') {
+    if (kind !== 'free') flight.startRunway(kind, world.ground)
+    else if (player) {
+      flight.reset()
+      flight.x = player.x
+      flight.z = player.z
+      flight.heading = player.heading
+      flight.y = Math.max(player.y + 360, world.obstacle(player.x, player.z) + 100)
+    } else if (flight.runwayMode) flight.reset()
+    player = undefined
+    enter(
+      kind === 'takeoff'
+        ? matchMedia('(pointer:coarse)').matches
+          ? 'Hold + to accelerate'
+          : 'Hold ↑ to accelerate · W to climb'
+        : '',
+    )
+  }
+  function park() {
+    if (player) street(player.mode === 'drive' ? 'walk' : 'drive')
+    else flight.loop()
   }
   function show(id: string) {
+    clock.toggle(false)
+    const p = actor()
+    element('free-description').textContent = player
+      ? 'Fly above your current location'
+      : active && !flight.runwayMode
+        ? 'Continue your current flight'
+        : 'Explore the city from the air'
     clearInput()
     element('hud').hidden = false
     fromPause = dialog === 'paused' && id !== 'paused'
     dialog = id
-    for (const page of ['guide', 'paused', 'chart']) element(page).hidden = page !== id
+    for (const page of ['guide', 'paused', 'chart', 'flights']) element(page).hidden = page !== id
     if (id === 'chart') hud.showMap()
     if (id === 'paused') {
-      const minutes = Math.floor(flight.elapsed / 60)
-      const seconds = String(Math.floor(flight.elapsed % 60)).padStart(2, '0')
+      const minutes = Math.floor(p.elapsed / 60)
+      const seconds = String(Math.floor(p.elapsed % 60)).padStart(2, '0')
       element('stats').textContent =
-        minutes + ':' + seconds + ' airborne · ' + (flight.distance / 1000).toFixed(1) + ' km flown'
+        minutes +
+        ':' +
+        seconds +
+        ' · ' +
+        (p.distance / 1000).toFixed(2) +
+        ' km ' +
+        (player ? 'explored' : 'flown')
     }
     panel.setAttribute('aria-label', element(id).querySelector('h1')!.textContent!)
     if (!panel.open) panel.showModal()
-    engine.update(flight.throttle, flight.speed, true)
+    sound(true)
   }
   function close() {
     dialog = ''
@@ -78,8 +159,9 @@ async function main() {
     else start()
   }
   function camera() {
+    if (player?.mode === 'walk') return
     view = (view + 1) % 3
-    hud.toast(['Chase camera', 'Wide camera', 'Pilot view'][view])
+    hud.toast(['Chase camera', 'Wide camera', player ? 'Driver view' : 'Pilot view'][view])
   }
   function audio() {
     try {
@@ -117,7 +199,16 @@ async function main() {
   element('camera').onclick = camera
   element('fullscreen').onclick = fullscreen
   element('audio').onclick = audio
-  element('loop').onclick = () => flight.loop()
+  element('loop').onclick = park
+  element('fly').onclick =
+    element('airport').onclick =
+    element('pause-flights').onclick =
+      () => show('flights')
+  element('free-flight').onclick = () => launch('free')
+  element('takeoff').onclick = () => launch('takeoff')
+  element('landing').onclick = () => launch('landing')
+  element('drive').onclick = () => street('drive')
+  element('walk').onclick = () => street('walk')
   panel.querySelectorAll<HTMLButtonElement>('.dismiss,.close').forEach((btn) => (btn.onclick = dismiss))
   panel.addEventListener('cancel', (e) => {
     e.preventDefault()
@@ -138,6 +229,11 @@ async function main() {
   window.addEventListener('keydown', (e) => {
     if (e.altKey || e.ctrlKey || e.metaKey) return
     const key = e.code
+    if (clock.open && key === 'Escape') {
+      clock.toggle(false)
+      return
+    }
+    if (e.target instanceof HTMLInputElement && (key.startsWith('Arrow') || key === 'Space')) return
     if (
       key === 'Space' &&
       e.target instanceof HTMLButtonElement &&
@@ -155,7 +251,9 @@ async function main() {
     if (movement.includes(key)) {
       if (!active) start()
       keys.add(key)
-      if (key === 'KeyL') flight.loop()
+      if (key === 'KeyL' && !player) flight.loop()
+    } else if (key.startsWith('Shift')) {
+      keys.add(key)
     }
     switch (key) {
       case 'Space':
@@ -164,6 +262,22 @@ async function main() {
         break
       case 'Escape':
         if (active) pause()
+        break
+      case 'Digit1':
+        show('flights')
+        break
+      case 'Digit2':
+        street('drive')
+        break
+      case 'Digit3':
+        street('walk')
+        break
+      case 'KeyE':
+        if (player) park()
+        break
+      case 'KeyT':
+        element('hud').hidden = false
+        clock.toggle()
         break
       case 'KeyH':
         show('guide')
@@ -192,7 +306,7 @@ async function main() {
   function loseFocus() {
     clearInput()
     if (active && !dialog) show('paused')
-    engine.update(flight.throttle, flight.speed, true)
+    sound(true)
   }
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) loseFocus()
@@ -228,7 +342,7 @@ async function main() {
     button.onpointerdown = (e) => {
       button.setPointerCapture(e.pointerId)
       touch.power = control === 'faster' ? 1 : -1
-      flight.throttle = clamp(flight.throttle + touch.power * 0.04, 0, 1)
+      if (!player) flight.throttle = clamp(flight.throttle + touch.power * 0.04, 0, 1)
     }
     button.onlostpointercapture = () => {
       touch.power = 0
@@ -244,7 +358,8 @@ async function main() {
   }
   sky.onpointermove = (e) => {
     if (!sky.hasPointerCapture(e.pointerId)) return
-    world.look.yaw -= (e.clientX - dragX) * 0.006
+    if (player?.mode === 'walk') player.heading -= (e.clientX - dragX) * 0.006
+    else world.look.yaw -= (e.clientX - dragX) * 0.006
     world.look.pitch = clamp(world.look.pitch + (e.clientY - dragY) * 0.004, -1, 1.15)
     dragX = e.clientX
     dragY = e.clientY
@@ -269,21 +384,24 @@ async function main() {
           power: down('ArrowUp') - down('ArrowDown') + touch.power,
         }
         const steps = Math.ceil(dt * 60)
-        for (let i = 0; i < steps; i++) flight.step(dt / steps, input, world)
+        for (let i = 0; i < steps; i++) {
+          if (player) player.step(dt / steps, input, world, keys.has('ShiftLeft') || keys.has('ShiftRight'))
+          else flight.step(dt / steps, input, world)
+        }
       }
-      world.render(flight, dt, time, !active, view)
+      world.render(flight, dt, time, !active, view, clock.tick(active ? dt : 0), player)
       if (now - lastHud > 50 || !lastHud) {
         hud.update()
-        engine.update(flight.throttle, flight.speed, document.hidden)
+        sound(document.hidden)
         lastHud = now
       }
     }
     requestAnimationFrame(frame)
   }
   window.addEventListener('resize', () => {
-    if (dialog) world.render(flight, 0, time, !active, view)
+    if (dialog) world.render(flight, 0, time, !active, view, clock.tick(0), player)
   })
-  world.render(flight, 0, 0, true, 0)
+  world.render(flight, 0, 0, true, 0, clock.tick(0))
   hud.update()
   document.body.dataset.state = 'ready'
   requestAnimationFrame(frame)

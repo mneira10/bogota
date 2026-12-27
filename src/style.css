@@ -1075,3 +1075,334 @@ dialog:has(#chart:not([hidden])) {
     max-width: 44vw;
   }
 }
+
+#modes,
+#clock,
+#daylight {
+  position: absolute;
+  top: calc(var(--top) + 61px);
+  z-index: 3;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  font-size: 13px;
+  font-weight: 700;
+}
+#modes {
+  left: var(--margin);
+  padding: 4px;
+  gap: 2px;
+}
+#modes button {
+  transition: none;
+  padding: 0 11px;
+  height: 32px;
+  gap: 6px;
+  border-radius: 10px;
+}
+#modes button:hover,
+.presets button:hover,
+#time-close:hover {
+  background: #ffffff21;
+}
+#modes [aria-pressed='true'],
+#modes [aria-pressed='true']:hover {
+  background: var(--gold);
+  color: var(--ink);
+}
+#modes svg,
+#clock svg,
+#street svg {
+  width: 17px;
+  height: 17px;
+}
+#clock {
+  right: var(--margin);
+  padding: 0 13px;
+  height: 40px;
+  gap: 8px;
+}
+#clock svg:first-child,
+#street svg {
+  color: var(--gold);
+}
+#clock svg:last-child,
+#fly svg:last-child {
+  width: 14px;
+  height: 14px;
+  margin-left: -3px;
+}
+#time {
+  font: 500 14px var(--mono);
+}
+#daylight {
+  top: calc(var(--top) + 110px);
+  right: var(--margin);
+  padding: 13px 15px 15px;
+  width: min(300px, 92vw);
+  display: block;
+  pointer-events: auto;
+  background: rgba(10, 32, 46, 0.93);
+  z-index: 5;
+}
+.time-heading,
+.cycle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.time-heading strong {
+  font-size: 16px;
+}
+#time-close {
+  width: 29px;
+  height: 29px;
+  border-radius: 9px;
+}
+#hour {
+  width: 100%;
+  margin: 14px 0 11px;
+  cursor: pointer;
+  accent-color: var(--gold);
+}
+.presets {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+.presets button {
+  flex-direction: column;
+  gap: 6px;
+  font-size: 11px;
+  border-radius: 8px;
+  background: #ffffff0d;
+  padding: 9px 0;
+}
+.presets button[aria-pressed='true'] {
+  background: #ffcb3c25;
+  color: var(--gold);
+}
+.cycle {
+  border-top: 1px solid #ffffff27;
+  margin-top: 13px;
+  padding-top: 12px;
+  cursor: pointer;
+}
+#cycle {
+  accent-color: var(--gold);
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  cursor: pointer;
+}
+.launch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#airport {
+  height: 57px;
+  padding: 0 17px;
+  border-radius: 15px;
+  font-size: 16px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+#airport svg {
+  color: var(--gold);
+}
+#flights button {
+  height: auto;
+  justify-content: flex-start;
+  padding: 16px;
+  gap: 15px;
+  text-align: left;
+}
+#flights button svg {
+  color: var(--gold);
+  flex: none;
+  width: 23px;
+  height: 23px;
+}
+#flights small {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+  font-weight: 450;
+  color: #cedee5;
+}
+#street {
+  grid-column: 1/-1;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 12px;
+  border-top: 1px solid #fff3;
+  padding-top: 10px;
+  font-weight: 650;
+  font-size: 14px;
+  min-width: 0;
+}
+#street svg {
+  flex: none;
+}
+#street-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+body:not([data-mode='fly']) #power {
+  display: none;
+}
+[data-mode='walk'] #camera {
+  display: none;
+}
+#notice {
+  z-index: 1;
+  max-width: 94vw;
+  white-space: normal;
+  text-align: center;
+}
+@media (max-width: 1080px) {
+  #modes,
+  #clock {
+    top: calc(var(--top) + 50px);
+  }
+  #daylight {
+    top: calc(var(--top) + 96px);
+  }
+  #airport {
+    padding: 0 12px;
+    font-size: 14px;
+  }
+  #start-area .primary kbd {
+    display: none;
+  }
+}
+@media (max-width: 875px), (max-height: 560px) {
+  #modes,
+  #clock {
+    top: calc(var(--top) + 45px);
+    font-size: 12px;
+    border-radius: 11px;
+  }
+  #modes button {
+    padding: 0 8px;
+    gap: 4px;
+    height: 28px;
+    border-radius: 8px;
+  }
+  #clock {
+    height: 38px;
+  }
+  #daylight {
+    top: calc(var(--top) + 90px);
+  }
+  #airport {
+    height: 50px;
+  }
+  #street {
+    margin-top: 6px;
+    padding-top: 6px;
+    font-size: 12px;
+  }
+  #start-area .primary {
+    white-space: nowrap;
+  }
+}
+@media (min-width: 641px) and (max-width: 790px) {
+  .launch {
+    flex-direction: column;
+    gap: 9px;
+  }
+  #airport {
+    height: 37px;
+    border-radius: 10px;
+  }
+  #start-area {
+    bottom: var(--bottom);
+  }
+}
+@media (max-width: 640px) and (min-height: 521px) {
+  #modes,
+  #clock {
+    top: calc(var(--top) + 111px);
+  }
+  #daylight {
+    top: calc(var(--top) + 156px);
+  }
+  #notice {
+    top: calc(var(--top) + 161px);
+  }
+}
+@media (max-width: 640px), (max-height: 520px) {
+  #modes {
+    padding: 3px;
+  }
+  #modes button {
+    padding: 0 7px;
+  }
+  #clock {
+    height: 36px;
+    gap: 6px;
+    padding: 0 9px;
+  }
+  #clock svg:last-child {
+    display: none;
+  }
+  #time {
+    font-size: 12px;
+  }
+  #airport {
+    border-radius: 12px;
+  }
+  #notice {
+    font-size: 12px;
+    padding: 7px 10px;
+  }
+}
+@media (pointer: coarse) {
+  [data-state='flying'] #street {
+    font-size: 11px;
+    gap: 3px;
+    padding-top: 4px;
+    margin-top: 4px;
+  }
+  [data-state='flying'] #street svg {
+    width: 13px;
+    height: 13px;
+  }
+}
+@media (max-height: 520px) {
+  #daylight {
+    top: calc(var(--top) + 84px);
+    padding: 7px 12px;
+    max-height: calc(100dvh - 105px);
+    overflow: auto;
+  }
+  #notice {
+    top: 27%;
+  }
+  #hour {
+    margin: 6px 0;
+  }
+  .cycle {
+    margin-top: 5px;
+    padding-top: 5px;
+  }
+}
+@media (max-width: 360px) {
+  #modes button {
+    padding: 0 5px;
+  }
+  #modes button svg:first-child {
+    display: none;
+  }
+  #airport {
+    padding: 0 9px;
+    gap: 5px;
+  }
+  .launch {
+    gap: 6px;
+  }
+}

@@ -1,68 +1,17 @@
 import * as THREE from 'three'
-import { type Ground, sites, footprintOf } from './geography.ts'
+import { type Ground, type Site, sites, footprintOf } from './geography.ts'
 import { createLandmark } from './landmarks.ts'
+import {
+  tower,
+  nearbyTower,
+  tree,
+  nearbyTree,
+  materials,
+  contactShadows,
+  type CityLight,
+} from './architecture.ts'
 
 const footprints = sites.map(footprintOf)
-const tileSize = 768
-const tileKey = (x: number, z: number) => Math.floor(x / tileSize) * 100 + Math.floor(z / tileSize)
-const tower = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0)
-const tree = new THREE.IcosahedronGeometry(1, 0).translate(0, 1, 0)
-const foliage = new THREE.MeshLambertMaterial({ flatShading: true })
-
-// Render varied façades from just a single box per building. Faded windows
-// at long range keep the skyline clean even when each floor is sub-pixel.
-const facade = new THREE.ShaderMaterial({
-  fog: true,
-  uniforms: THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
-  vertexShader: `
-    #include <fog_pars_vertex>
-    varying vec3 tint;
-    varying vec3 dimensions;
-    varying vec2 coord;
-    varying vec3 side;
-    void main(){
-      dimensions = vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
-      vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(position,1.);
-      gl_Position = projectionMatrix * mvPosition;
-      side = normalize(mat3(instanceMatrix) * normal);
-      tint = instanceColor;
-      coord = uv;
-      if(abs(normal.x)>.5) dimensions.x = dimensions.z;
-      #include <fog_vertex>
-    }`,
-  fragmentShader: `
-    #include <fog_pars_fragment>
-    varying vec3 tint;
-    varying vec3 dimensions;
-    varying vec2 coord;
-    varying vec3 side;
-    void main(){
-      float light = .38 + .65 * max(0., dot(side, normalize(vec3(-.72,.95,-.62))));
-      vec3 color = tint;
-      if (side.y > .5) {
-        vec2 uv = abs(coord-.5)*dimensions.xz;
-        float trim = min(dimensions.x*.5-uv.x,dimensions.z*.5-uv.y);
-        color = mix(vec3(.83,.73,.61),color*.85+.1,smoothstep(.4,1.,trim));
-        if(dimensions.y>26.) color = mix(color,vec3(.85,.81,.72),.7);
-        if (uv.x<3. && uv.y<2. && dimensions.y>15.) color *= .65;
-        light = 1.03;
-      } else {
-        vec2 units = coord * floor(dimensions.xy / vec2(3.8,3.7));
-        vec2 edge = abs(fract(units)-.5);
-        float visibility = 1.-smoothstep(.25,1.05,fwidth(units.y));
-        float mask = (1.-smoothstep(.27,.36,edge.x))*(1.-smoothstep(.20,.30,edge.y));
-        if(dimensions.y>52.) mask = (1.-smoothstep(.30,.43,edge.y))*.88;
-        vec3 windowColor = vec3(.12,.22,.27) + .12*coord.y;
-        color = mix(tint,windowColor,mix(.21,mask*.86,visibility));
-        color *= .54 + .46*smoothstep(0.,.65,coord.y);
-        if (coord.y > .975) color += .12;
-      }
-      gl_FragColor = vec4(color*light,1.);
-      #include <colorspace_fragment>
-      #include <fog_fragment>
-    }`,
-})
-
 const paint = [
   '#c3724d',
   '#de9868',
@@ -80,78 +29,189 @@ const leaves = ['#4a823f', '#73a54d', '#377561', '#70a34a', '#508544']
 const matrix = new THREE.Matrix4()
 const color = new THREE.Color()
 const scale = new THREE.Vector3()
-type Batch = { x: number; z: number; mesh: THREE.InstancedMesh; range: number }
+type Batch = {
+  x: number
+  z: number
+  mesh: THREE.InstancedMesh
+  range: number
+  tileSize: number
+  isTree: boolean
+}
+type Clearance = (x: number, z: number) => number
 
-function addBatches(
-  scene: THREE.Scene,
-  data: ArrayBuffer,
-  ground: Ground,
-  isTree: boolean,
-  mark: (x: number, z: number, y: number, r: number) => void,
-) {
-  const groups = new Map<number, number[]>()
-  const words = new Int16Array(data),
-    bytes = new Uint8Array(data)
-  const stride = isTree ? 2 : 4
-  for (let i = 0; i < words.length; i += stride) {
-    const x = words[i],
-      z = words[i + 1]
-    const padding = isTree ? 2 : Math.min(26, Math.max(bytes[2 * i + 4], bytes[2 * i + 5]) * 0.36)
-    if (
-      footprints.some(
-        ({ site, radius, distance }) =>
-          Math.abs(site.x - x) < radius + padding &&
-          Math.abs(site.z - z) < radius + padding &&
-          distance(x, z) < padding,
-      )
-    )
-      continue
-    const key = tileKey(x, z) + (!isTree && bytes[i * 2 + 7] > 5 ? 10000 : 0)
-    if (!groups.has(key)) groups.set(key, [])
-    groups.get(key)!.push(i)
-  }
-  const batches: Batch[] = []
-  for (const [key, entries] of groups) {
-    const mesh = new THREE.InstancedMesh(isTree ? tree : tower, isTree ? foliage : facade, entries.length)
-    const range = isTree ? 1850 : key > 5000 ? 6500 : 2900
-    for (let index = 0; index < entries.length; index++) {
-      const i = entries[index],
-        x = words[i],
-        z = words[i + 1]
-      const y = ground(x, z)
-      const hash = Math.abs((x * 73856093) ^ (z * 19349663))
-      if (isTree) {
-        const r = 4 + (hash % 43) * 0.1
-        matrix.makeScale(r, r * 1.38, r).setPosition(x, y - 1, z)
-        color.set(leaves[hash % leaves.length])
-      } else {
-        const w = bytes[2 * i + 4],
-          d = bytes[2 * i + 5],
-          angle = (bytes[2 * i + 6] * Math.PI) / 255
-        const floors = bytes[2 * i + 7]
-        const h = floors * (floors > 6 ? 3.6 : 3.85) + 2
-        const palette = floors > 7 ? highrise : paint
-        matrix
-          .makeRotationY(-angle)
-          .scale(scale.set(w, h + 5, d))
-          .setPosition(x, y - 5, z)
-        color.set(palette[hash % palette.length])
-        if (h > 17) mark(x, z, y + h, Math.max(w, d) * 0.56)
+// Fit the nearest façade to the road, keeping the rear wall in place.
+// The gradient of the signed street distance gives the local road normal.
+function fitLot(x: number, z: number, w: number, d: number, angle: number, clearance: Clearance) {
+  const gap = clearance(x, z)
+  if (gap < 3.5) return
+  const verge = 1.65
+  if (gap < Math.hypot(w, d) * 0.5 + verge || Math.max(w, d) > 50) {
+    const originalX = x,
+      originalZ = z
+    if (gap < 34) {
+      const dx = (clearance(x + 0.5, z) - gap) * 2,
+        dz = (clearance(x, z + 0.5) - gap) * 2
+      // The smallest lots are generated from a city grid. Align them with the actual frontage.
+      if (w === 18 && d === 18 && Number.isFinite(dx + dz)) angle = Math.atan2(-dx, dz)
+      const c = Math.cos(angle),
+        s = Math.sin(angle)
+      const u = dx * c + dz * s,
+        v = dz * c - dx * s
+      const clip = 0.5 * (Math.abs(u) * w + Math.abs(v) * d) + verge - gap
+      if (clip > 0 && Number.isFinite(clip)) {
+        if (Math.abs(u) > Math.abs(v)) {
+          const amount = Math.min(w - 4, clip / Math.abs(u))
+          w -= amount
+          x += 0.5 * amount * Math.sign(u) * c
+          z += 0.5 * amount * Math.sign(u) * s
+        } else {
+          const amount = Math.min(d - 4, clip / Math.abs(v))
+          d -= amount
+          x -= 0.5 * amount * Math.sign(v) * s
+          z += 0.5 * amount * Math.sign(v) * c
+        }
       }
-      mesh.setMatrixAt(index, matrix)
-      mesh.setColorAt(index, color)
     }
-    const x = (Math.floor(words[entries[0]] / tileSize) + 0.5) * tileSize
-    const z = (Math.floor(words[entries[0] + 1] / tileSize) + 0.5) * tileSize
-    mesh.computeBoundingSphere()
-    batches.push({ mesh, x, z, range })
-    scene.add(mesh)
+    // Check the other streets on corner plots. Long industrial walls need
+    // samples between corners as well. Fall back to a smaller centred lot.
+    const c = Math.cos(angle),
+      s = Math.sin(angle)
+    const spacing = Math.max(w, d) > 24 ? 5.8 : 24
+    const nx = Math.ceil(w / spacing),
+      nz = Math.ceil(d / spacing)
+    let fits = (x === originalX && z === originalZ) || clearance(x, z) >= Math.min(w, d) * 0.5 + 0.9
+    for (let side = -0.5; side <= 0.5 && fits; side++) {
+      for (let j = 0; j < nx && fits; j++) {
+        const u = side * w * (1 - (2 * j) / nx),
+          v = side * d
+        fits = clearance(x + u * c - v * s, z + u * s + v * c) >= 0.9
+      }
+      for (let j = 0; j < nz && fits; j++) {
+        const u = -side * w,
+          v = side * d * (1 - (2 * j) / nz)
+        fits = clearance(x + u * c - v * s, z + u * s + v * c) >= 0.9
+      }
+    }
+    if (!fits) {
+      x = originalX
+      z = originalZ
+      const factor = Math.min(1, (2 * (Math.min(gap, 34) - 1)) / Math.hypot(w, d))
+      w *= factor
+      d *= factor
+      if (Math.min(w, d) < 3.4) return
+    }
   }
-  return batches
+  return { x, z, w, d, angle }
 }
 
-export function createCity(scene: THREE.Scene, ground: Ground, buildings: ArrayBuffer, trees: ArrayBuffer) {
-  // Sparse height grid for obstruction checks, shared independently of visual LOD.
+// Share six packed floats per trunk / oriented footprint with a coarse
+// index. Pedestrian and car checks only visit the occupied 64 m cells.
+function collisionIndex(capacity: number) {
+  const shapes = new Float32Array(capacity * 6)
+  const cells = new Map<number, number[]>()
+  let n = 0
+  function add(x: number, z: number, w: number, d: number, angle: number) {
+    const c = Math.cos(angle),
+      s = Math.sin(angle)
+    const a = Math.abs(c) * w + Math.abs(s) * d
+    const b = Math.abs(s) * w + Math.abs(c) * d
+    const start = n
+    shapes[n++] = x
+    shapes[n++] = z
+    shapes[n++] = w
+    shapes[n++] = d
+    shapes[n++] = c
+    shapes[n++] = s
+    for (let i = Math.floor((x - a) / 64); i <= Math.floor((x + a) / 64); i++)
+      for (let j = Math.floor((z - b) / 64); j <= Math.floor((z + b) / 64); j++) {
+        const key = i * 1024 + j
+        const bucket = cells.get(key)
+        if (bucket) bucket.push(start)
+        else cells.set(key, [start])
+      }
+  }
+  function blocked(x: number, z: number, radius: number) {
+    for (let i = Math.floor((x - radius) / 64); i <= Math.floor((x + radius) / 64); i++)
+      for (let j = Math.floor((z - radius) / 64); j <= Math.floor((z + radius) / 64); j++) {
+        const bucket = cells.get(i * 1024 + j)
+        if (!bucket) continue
+        for (const k of bucket) {
+          const dx = x - shapes[k],
+            dz = z - shapes[k + 1],
+            c = shapes[k + 4],
+            s = shapes[k + 5]
+          const u = Math.max(0, Math.abs(dx * c + dz * s) - shapes[k + 2])
+          const v = Math.max(0, Math.abs(dz * c - dx * s) - shapes[k + 3])
+          if (u * u + v * v <= radius * radius) return true
+        }
+      }
+    return false
+  }
+  return { add, blocked }
+}
+
+// Rasterize the horizontal caps of each landmark once. Steps, paving and
+// terraces then follow the actual model, even in rotated or scaled plazas.
+function landmarkSurface(site: Site, geometry: THREE.BufferGeometry) {
+  const width = Math.ceil(site.footprint[0] / site.scale)
+  const depth = Math.ceil(site.footprint[1] / site.scale)
+  const heights = new Uint8Array(width * depth)
+  const pos = geometry.getAttribute('position')
+  for (let i = 0; i < pos.count; i += 3) {
+    const y = pos.getY(i)
+    if (y <= 0 || y !== pos.getY(i + 1) || y !== pos.getY(i + 2)) continue
+    const ax = pos.getX(i) + width / 2,
+      az = pos.getZ(i) + depth / 2
+    const bx = pos.getX(i + 1) + width / 2,
+      bz = pos.getZ(i + 1) + depth / 2
+    const cx = pos.getX(i + 2) + width / 2,
+      cz = pos.getZ(i + 2) + depth / 2
+    if ((bz - az) * (cx - ax) <= (bx - ax) * (cz - az)) continue
+    const xmax = Math.min(width, Math.ceil(Math.max(ax, bx, cx)))
+    const zmax = Math.min(depth, Math.ceil(Math.max(az, bz, cz)))
+    const xmin = Math.max(0, Math.floor(Math.min(ax, bx, cx)))
+    const h = Math.min(255, Math.round(y * 10))
+    for (let j = Math.max(0, Math.floor(Math.min(az, bz, cz))); j < zmax; j++) {
+      for (let k = xmin; k < xmax; k++) {
+        const u = k + 0.5,
+          v = j + 0.5
+        if (
+          (u - ax) * (bz - az) < (v - az) * (bx - ax) ||
+          (u - bx) * (cz - bz) < (v - bz) * (cx - bx) ||
+          (u - cx) * (az - cz) < (v - cz) * (ax - cx)
+        )
+          continue
+        heights[j * width + k] = Math.max(h, heights[j * width + k])
+      }
+    }
+  }
+  const c = Math.cos(site.rotation) / site.scale,
+    s = Math.sin(site.rotation) / site.scale
+  const walkable = site.id === 'monserrate' ? 62 : site.id === 'virgilio' ? 40 : 35
+  function sample(x: number, z: number) {
+    const dx = x - site.x,
+      dz = z - site.z
+    const i = Math.floor(dx * c - dz * s + width / 2)
+    const j = Math.floor(dx * s + dz * c + depth / 2)
+    if (i < 0 || j < 0 || i >= width || j >= depth) return 0
+    const h = heights[j * width + i]
+    // The lake surface lies below the path and jetty.
+    if (h > walkable || (site.id === 'simon' && h === 11)) return Infinity
+    return h * 0.1 * site.scale
+  }
+  return { sample, heights, width, depth }
+}
+
+export function createCity(
+  scene: THREE.Scene,
+  ground: Ground,
+  buildings: ArrayBuffer,
+  trees: ArrayBuffer,
+  streetClearance: Clearance = () => Infinity,
+) {
+  const appearance = materials()
+  const collisions = collisionIndex(buildings.byteLength / 8 + trees.byteLength / 4)
+  const batches: Batch[] = []
   const obstacles = new Map<number, number>()
   function mark(x: number, z: number, y: number, r: number) {
     for (let i = Math.floor((x - r) / 24); i <= Math.floor((x + r) / 24); i++) {
@@ -161,30 +221,155 @@ export function createCity(scene: THREE.Scene, ground: Ground, buildings: ArrayB
       }
     }
   }
-  const batches = [
-    ...addBatches(scene, buildings, ground, false, mark),
-    ...addBatches(scene, trees, ground, true, mark),
-  ]
-  for (const { site, radius, distance } of footprints) {
+
+  function addBatches(data: ArrayBuffer, isTree: boolean) {
+    const groups = new Map<number, number[]>()
+    const words = new Int16Array(data),
+      bytes = new Uint8Array(data)
+    const stride = isTree ? 2 : 4
+    const tileSize = isTree ? 384 : 768
+    for (let i = 0; i < words.length; i += stride) {
+      const x = words[i],
+        z = words[i + 1]
+      const padding = isTree ? 2 : Math.min(45, Math.max(bytes[2 * i + 4], bytes[2 * i + 5]) * 0.53)
+      if (
+        footprints.some(
+          ({ site, radius, distance }) =>
+            Math.abs(site.x - x) < radius + padding &&
+            Math.abs(site.z - z) < radius + padding &&
+            distance(x, z) < padding,
+        )
+      )
+        continue
+      const key =
+        Math.floor(x / tileSize) * 100 +
+        Math.floor(z / tileSize) +
+        (!isTree && bytes[i * 2 + 7] > 5 ? 10000 : 0)
+      if (!groups.has(key)) groups.set(key, [])
+      groups.get(key)!.push(i)
+    }
+    for (const [key, entries] of groups) {
+      const mesh = new THREE.InstancedMesh(
+        isTree ? tree : tower,
+        isTree ? appearance.foliage : appearance.walls,
+        entries.length,
+      )
+      const range = isTree ? 1850 : key > 5000 ? 6500 : 2900
+      mesh.count = 0
+      for (const i of entries) {
+        const ox = words[i],
+          oz = words[i + 1]
+        const hash = Math.abs((ox * 73856093) ^ (oz * 19349663))
+        if (isTree) {
+          if (streetClearance(ox, oz) < 1.25) continue
+          const r = 3.2 + (hash % 49) * 0.1
+          matrix
+            .makeRotationY(hash % 53)
+            .scale(scale.set(r, r * (1.02 + 0.017 * (hash % 17)), r))
+            .setPosition(ox, ground(ox, oz), oz)
+          color.set(leaves[hash % leaves.length])
+          collisions.add(ox, oz, 0.08 * r, 0.08 * r, 0)
+        } else {
+          const lot = fitLot(
+            ox,
+            oz,
+            bytes[i * 2 + 4],
+            bytes[i * 2 + 5],
+            (bytes[i * 2 + 6] * Math.PI) / 255,
+            streetClearance,
+          )
+          if (!lot) continue
+          const { x, z, w, d, angle } = lot
+          const y = ground(x, z)
+          const floors = bytes[i * 2 + 7]
+          const h = floors * (floors > 6 ? 3.6 : 3.85) + 2
+          const palette = floors > 7 ? highrise : paint
+          matrix
+            .makeRotationY(-angle)
+            .scale(scale.set(w, h + 5, d))
+            .setPosition(x, y - 5, z)
+          color.set(palette[hash % palette.length])
+          collisions.add(x, z, w * 0.5, d * 0.5, angle)
+          if (h > 17) mark(x, z, y + h + 3, Math.max(w, d) * 0.56)
+        }
+        mesh.setMatrixAt(mesh.count, matrix)
+        mesh.setColorAt(mesh.count++, color)
+      }
+      if (!mesh.count) continue
+      const x = (Math.floor(words[entries[0]] / tileSize) + 0.5) * tileSize
+      const z = (Math.floor(words[entries[0] + 1] / tileSize) + 0.5) * tileSize
+      mesh.computeBoundingSphere()
+      batches.push({ mesh, x, z, range, tileSize, isTree })
+      scene.add(mesh)
+    }
+  }
+  addBatches(buildings, false)
+  addBatches(trees, true)
+  const shadows = contactShadows(scene, ground, batches)
+
+  const landmarks = footprints.map(({ site, radius, distance }) => {
     const g = createLandmark(site.id)
+    const mesh = g.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.Material>
+    mesh.material.dispose()
+    const { sample, heights, width, depth } = landmarkSurface(site, mesh.geometry)
+    const church = ['usaquen', 'monserrate', 'guadalupe', 'bolivar', 'lourdes', 'templo'].includes(site.id)
+    mesh.material = appearance.landmark(heights, width, depth, church)
     const y = ground(site.x, site.z)
     g.position.set(site.x, y, site.z)
     g.rotation.y = site.rotation
     g.scale.setScalar(site.scale)
     scene.add(g)
-    for (let dx = -Math.ceil(radius / 24); dx <= Math.ceil(radius / 24); dx++) {
+    for (let dx = -Math.ceil(radius / 24); dx <= Math.ceil(radius / 24); dx++)
       for (let dz = -Math.ceil(radius / 24); dz <= Math.ceil(radius / 24); dz++) {
         const x = site.x + dx * 24,
           z = site.z + dz * 24
         if (distance(x, z) <= 18) mark(x, z, y + site.height * site.scale, 0)
       }
-    }
+    return { site, radius, sample }
+  })
+  function landmarkAt(x: number, z: number, padding = 0) {
+    return landmarks.find(
+      ({ site, radius }) =>
+        Math.abs(site.x - x) < radius + padding && Math.abs(site.z - z) < radius + padding,
+    )
   }
   return {
     obstacle: (x: number, z: number) => obstacles.get(Math.floor(x / 24) * 2000 + Math.floor(z / 24)) || 0,
-    update(x: number, z: number) {
+    surface(x: number, z: number) {
+      const h = landmarkAt(x, z)?.sample(x, z) ?? 0
+      return ground(x, z) + (Number.isFinite(h) ? h : 0)
+    },
+    blocked(x: number, z: number, radius = 0.3) {
+      if (collisions.blocked(x, z, radius)) return true
+      const site = landmarkAt(x, z, radius)
+      if (!site) return false
+      return (
+        site.sample(x, z) === Infinity ||
+        site.sample(x - radius, z) === Infinity ||
+        site.sample(x + radius, z) === Infinity ||
+        site.sample(x, z - radius) === Infinity ||
+        site.sample(x, z + radius) === Infinity
+      )
+    },
+    update(x: number, z: number, lighting?: CityLight, streetLevel = false) {
+      if (lighting) {
+        appearance.update(lighting)
+        shadows(x, z, lighting, streetLevel)
+      }
       for (const batch of batches) {
-        batch.mesh.visible = (x - batch.x) ** 2 + (z - batch.z) ** 2 < batch.range ** 2
+        const dx = Math.abs(x - batch.x),
+          dz = Math.abs(z - batch.z)
+        const mesh = batch.mesh
+        mesh.visible = dx * dx + dz * dz < batch.range ** 2
+        if (!mesh.visible) continue
+        const nearby = Math.max(dx, dz) - batch.tileSize * 0.5
+        mesh.geometry = batch.isTree
+          ? streetLevel && nearby < 120
+            ? nearbyTree
+            : tree
+          : nearby < 460
+            ? nearbyTower
+            : tower
       }
     },
   }

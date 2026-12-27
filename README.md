@@ -1,6 +1,6 @@
 # Bogotá Flight Simulator
 
-Explore Bogotá in a yellow prop plane, from the towers of Centro Internacional to the summit of Monserrate. Take a free flight, fly a loop, or open the map to start near one of 18 landmarks. Discoveries are saved locally on the device.
+Explore Bogotá in a yellow prop plane, drive a taxi along Avenida Calle 26, or step out and walk around Plaza de Usaquén. The map offers 18 landmark starts in all three modes. Discoveries are saved locally on the device.
 
 ## Run
 
@@ -16,31 +16,47 @@ npm run preview
 
 Vite outputs a static site in `dist/`. No API key, backend or live tile service is required. Vercel can deploy the project with its Vite preset.
 
-## Fly
+## Controls
 
 | Action | Control |
 | --- | --- |
 | Start, pause or resume | Space |
-| Climb or descend | W or S |
+| Flight options, drive or walk | 1, 2 or 3 |
+| Time of day | T |
+| Drive or walk forward, brake or reverse | W or S, or up and down arrows |
+| Steer or turn on foot | A or D, or left and right arrows |
+| Park and walk, or return to your parked taxi | E |
+| Run on foot | Hold Shift |
+| Climb or descend in flight | W or S |
 | Bank into a turn | A or D, or the left and right arrow keys |
 | Increase or reduce throttle | Up or down arrow |
 | Fly a loop | L |
-| Cycle through chase, wide and pilot views | C |
+| Cycle through chase, wide and first-person views | C |
 | Look around | Drag the scene |
 | City map and landmark starts | M |
 | Reset to downtown | R |
 | Toggle engine audio, instruments or fullscreen | U, I or F |
 | Controls | H |
 
-On touchscreens, tap Start flight and use the left stick to steer. The + and − buttons adjust speed. Clearance assist lifts the plane over obstacles. It turns back toward the city at the edge of the play area, which spans 22 km east to west and 22.75 km north to south.
+On touchscreens, use the left stick to steer. The + and − buttons adjust throttle in flight or move forward and back on the ground. Tap the footprints or car button to leave or return to your taxi. Drag to look around.
 
-Open the map with **M** or tap the minimap. Choose **North** to fly toward North Point, Templo de Bogotá, Unicentro, Plaza de Usaquén, Parque de la 93 or Basílica de Lourdes. The **West** filter includes El Dorado airport, the Simón Bolívar park lake, Biblioteca Virgilio Barco, the Salitre Mágico Ferris wheel El Campín stadium and the nearby concert arena. **Central** covers the original downtown sights and the two hilltop sanctuaries. Tap a pin or its name to fly there.
+Use the clock to preview any time, including sunset and night. Selecting a time freezes the clock. Enable the cycle to advance one day every 12 minutes of simulation time.
+
+## Flight and runway practice
+
+Select **El Dorado** or **Fly** for a runway start. Hold the up arrow or + for throttle and lift the nose with W or the stick at 94 km/h. The assisted landing starts on final for 14R. Leave the controls neutral to follow it to touchdown, then hold the down arrow or − to brake. Pull up or add full power on approach to go around. Both ends of both runways also accept a low, aligned approach from free flight at half throttle or less.
+
+Clearance assist lifts the plane over obstacles. It turns back toward the city at the edge of the play area, which spans 22 km east to west and 22.75 km north to south.
+
+Open the map with **M** or tap the minimap. Choose **North** to fly toward North Point, Templo de Bogotá, Unicentro, Plaza de Usaquén, Parque de la 93 or Basílica de Lourdes. The **West** filter includes El Dorado airport, the Simón Bolívar park lake, Biblioteca Virgilio Barco, the Salitre Mágico Ferris wheel, El Campín stadium and the nearby concert arena. **Central** covers the original downtown sights and the two hilltop sanctuaries. Tap a pin or its name to start nearby in the current mode. For locations high on the hills, the taxi starts on the nearest suitable road. On foot you can start on the landmark grounds.
 
 ## Project layout
 
 - `src/geography.ts` defines the shared coordinate system, landmarks and terrain sampler. One unit is one metre. X points east, Z south and Y up, with a horizontal origin at 4.63° N, 74.1° W.
 - `src/city.ts`, `src/terrain.ts`, `src/landmarks.ts` and `src/sky.ts` render the world. The building and tree batches are culled by distance and view.
-- `src/flight.ts` handles aircraft movement. The controller only needs terrain and obstacle heights, so future movement modes can reuse the world. The current ground artwork is optimized for the air. Street-level play will need more detailed geometry and collision data.
+- `src/flight.ts`, `src/runway.ts` and `src/airport.ts` handle the aircraft, runway geometry and assisted approaches.
+- `src/streets.ts` indexes roads and junctions. `src/roads.ts` renders nearby streets, sidewalks and lamps. `src/traffic.ts` moves cars and buses along connected segments.
+- `src/explore.ts` handles driving, parking and walking. The taxi uses lane alignment and following assistance. Buildings and trees have approximate collision bounds. Traffic is decorative at crossings. Bridges and tunnels share a single terrain surface.
 - `src/scene.ts` assembles the renderer and camera. `src/main.ts` connects input, simulation and audio. `src/hud.ts` draws navigation and instruments.
 - `tests/` exercises motion, loop recovery, clearance, boundary turns, landmark starts and the data files.
 
@@ -52,9 +68,10 @@ The files in `public/world/` are ready to use. To regenerate them, install the p
 python scripts/terrain.py /path/to/scratch
 python scripts/buildings.py /path/to/scratch
 python scripts/city.py /path/to/scratch
+python scripts/roads.py /path/to/scratch
 ```
 
-The terrain script fetches Mapzen tiles. The buildings script extracts floor counts and oriented bounds. The city script samples one representative building per grid cell, draws the ground and map, and places trees. The resulting shapes, heights and terrain are approximate. This is a game, unsuitable for real navigation.
+The terrain script fetches Mapzen tiles. The buildings script extracts floor counts and oriented bounds. The city script samples one representative building per grid cell, draws the ground and map, and places trees. The roads script simplifies OSM streets, preserves junctions and encodes road names, approximate widths, directions and busways. The resulting shapes, heights and terrain are approximate. This is a game, unsuitable for real navigation.
 
 ## Credits
 

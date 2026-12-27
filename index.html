@@ -9,14 +9,14 @@
     <meta name="theme-color" content="#123647" />
     <meta
       name="description"
-      content="Take a yellow prop plane over Bogotá, circle Monserrate and explore the skyline of Colombia’s capital in a 3D flight simulator."
+      content="Fly over Bogotá, land at El Dorado, drive a yellow taxi or walk around Colombia’s capital from morning to night."
     />
     <link rel="icon" href="/mark.svg" />
     <link rel="stylesheet" href="/src/style.css" />
     <title>Bogotá • Flight Simulator</title>
   </head>
-  <body data-state="loading">
-    <canvas id="sky" aria-label="3D flight over Bogotá"></canvas>
+  <body data-state="loading" data-mode="fly">
+    <canvas id="sky" aria-label="Explore Bogotá in 3D"></canvas>
     <div id="hud">
       <div class="vignette"></div>
       <div id="brand">
@@ -37,7 +37,7 @@
         <div class="pointer"></div>
         <output id="heading"></output>
       </div>
-      <nav aria-label="Flight options">
+      <nav aria-label="Simulation options">
         <button id="help" class="glass" aria-label="Controls" title="Controls (H)">
           <i data-icon="keyboard"></i><span>Controls</span>
         </button>
@@ -54,17 +54,51 @@
           <i data-icon="pause"></i>
         </button>
       </nav>
+      <div id="modes" class="glass" role="group" aria-label="Travel mode">
+        <button id="fly" aria-pressed="true" title="Flight options (1)" aria-haspopup="dialog">
+          <i data-icon="plane"></i>Fly<i data-icon="down"></i>
+        </button>
+        <button id="drive" aria-pressed="false" title="Drive a taxi (2)"><i data-icon="car"></i>Drive</button>
+        <button id="walk" aria-pressed="false" title="Explore on foot (3)">
+          <i data-icon="walk"></i>Walk
+        </button>
+      </div>
+      <button
+        class="glass"
+        id="clock"
+        title="Time of day (T)"
+        aria-label="Time of day"
+        aria-expanded="false"
+        aria-controls="daylight"
+      >
+        <i data-icon="sun"></i><output id="time">10:30</output><i data-icon="down"></i>
+      </button>
+      <section id="daylight" class="glass" hidden aria-label="Time of day">
+        <div class="time-heading">
+          <strong>Time of day</strong
+          ><button id="time-close" aria-label="Close time controls"><i data-icon="close"></i></button>
+        </div>
+        <input type="range" min="0" max="1439" value="630" id="hour" aria-label="Time in Bogotá" />
+        <div class="presets">
+          <button data-hour="7"><i data-icon="sunrise"></i>Morning</button>
+          <button data-hour="12"><i data-icon="sun"></i>Noon</button>
+          <button data-hour="17.8"><i data-icon="sunset"></i>Sunset</button>
+          <button data-hour="22"><i data-icon="moon"></i>Night</button>
+        </div>
+        <label class="cycle">Day and night cycle <input type="checkbox" id="cycle" checked /></label>
+      </section>
       <div id="labels"></div>
       <div id="notice" role="status"></div>
-      <section class="glass" id="instruments" aria-label="Flight instruments">
+      <section class="glass" id="instruments" aria-label="Instruments">
         <div class="stat">
-          <label for="speed"><i data-icon="speed"></i>Airspeed</label>
+          <label for="speed"><i data-icon="speed"></i><span id="speed-label">Airspeed</span></label>
           <div><output id="speed">180</output> km/h</div>
         </div>
         <div class="stat">
           <label for="altitude"><i data-icon="altitude"></i>Altitude</label>
           <div><output id="altitude">2,980</output> m</div>
         </div>
+        <div id="street" hidden><i data-icon="pin"></i><output id="street-name"></output></div>
         <div id="power">
           <label for="throttle">Throttle</label>
           <div class="bar"><div id="fill"></div></div>
@@ -72,7 +106,12 @@
         </div>
       </section>
       <div id="start-area">
-        <button id="start" class="primary"><i data-icon="play"></i>Start flight<kbd>Space</kbd></button>
+        <div class="launch">
+          <button id="start" class="primary"><i data-icon="play"></i>Start flight<kbd>Space</kbd></button>
+          <button id="airport" class="glass" aria-haspopup="dialog">
+            <i data-icon="takeoff"></i>El Dorado
+          </button>
+        </div>
         <div class="hints">
           <span><kbd>W</kbd><kbd>S</kbd> Pitch</span>
           <span><kbd>A</kbd><kbd>D</kbd> Turn</span>
@@ -95,26 +134,39 @@
     </div>
     <dialog id="panel">
       <button class="close glass" aria-label="Close"><i data-icon="close"></i></button>
+      <section id="flights">
+        <span class="eyebrow">Bogotá · SKBO</span>
+        <h1>Choose a flight</h1>
+        <button id="free-flight" class="secondary">
+          <i data-icon="plane"></i
+          ><span>Free flight<small id="free-description">Explore the city from the air</small></span>
+        </button>
+        <button id="takeoff" class="secondary">
+          <i data-icon="takeoff"></i
+          ><span>Take off from El Dorado<small>Raise throttle, then climb at 94 km/h</small></span>
+        </button>
+        <button id="landing" class="secondary">
+          <i data-icon="landing"></i
+          ><span>Land at El Dorado<small>Follow the assisted approach to runway 14R</small></span>
+        </button>
+        <p>On final approach, raise the nose to go around. Reduce throttle to brake after touchdown.</p>
+      </section>
       <section id="guide">
-        <span class="eyebrow">Pilot guide</span>
-        <h1>Flight controls</h1>
+        <span class="eyebrow">City guide</span>
+        <h1 id="guide-title">Flight controls</h1>
         <div class="bindings"></div>
-        <p class="touch-guide">
-          Drag the left stick up to climb, down to descend, or sideways to turn. Use + and − to change speed.
-          Tap the loop button to fly a full circle vertically.
-        </p>
-        <p>
-          Drag the view to look around. Clearance assist lifts your plane over terrain and tall buildings.
-        </p>
+        <p class="touch-guide" id="touch-guide"></p>
+        <p id="guide-note"></p>
         <button class="primary dismiss">Got it</button>
       </section>
       <section id="paused">
-        <span class="eyebrow">Free flight</span>
-        <h1>Flight paused</h1>
+        <span class="eyebrow" id="mode-name">Free flight</span>
+        <h1>Paused</h1>
         <div id="stats"></div>
-        <button class="primary dismiss"><i data-icon="play"></i>Resume flight<kbd>Space</kbd></button>
+        <button class="primary dismiss"><i data-icon="play"></i>Resume<kbd>Space</kbd></button>
         <button class="secondary" id="restart"><i data-icon="reset"></i>Restart downtown</button>
-        <button class="secondary" id="pause-help"><i data-icon="keyboard"></i>Flight controls</button>
+        <button class="secondary" id="pause-help"><i data-icon="keyboard"></i>Controls</button>
+        <button class="secondary" id="pause-flights"><i data-icon="takeoff"></i>El Dorado</button>
         <button class="secondary" id="pause-map"><i data-icon="map"></i>City map</button>
       </section>
       <section id="chart">
@@ -122,10 +174,10 @@
         <h1>City map</h1>
         <div id="regions" role="group" aria-label="Filter landmarks by area"></div>
         <div id="atlas">
-          <canvas id="chart-map" aria-label="Map of landmark flight starts" width="880" height="880"></canvas>
-          <div id="destinations" aria-label="Landmark flight starts"></div>
+          <canvas id="chart-map" aria-label="Map of landmark starts" width="880" height="880"></canvas>
+          <div id="destinations" aria-label="Landmark starts"></div>
         </div>
-        <p>Select a landmark to start a new flight nearby. <span id="found"></span></p>
+        <p>Select a landmark to start nearby in your current mode. <span id="found"></span></p>
       </section>
       <footer>
         Map ©

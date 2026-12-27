@@ -19,14 +19,36 @@ import {
   Minus,
   MapPin,
   CircleCheck,
+  Plane,
+  PlaneTakeoff,
+  PlaneLanding,
+  CarFront,
+  Footprints,
+  ChevronDown,
+  Sun,
+  Sunrise,
+  Sunset,
+  Moon,
 } from 'lucide'
 import { chartLayout, type Filter, type Marker } from './chart.ts'
 import { mapRadius, shoreline, sites, type Site, regions } from './geography.ts'
 import { radians, type Flight } from './flight.ts'
+import type { Mode, Explorer } from './explore.ts'
 import type { World } from './scene.ts'
 
 export const element = (id: string) => document.getElementById(id)!
 const icons = {
+  plane: Plane,
+  takeoff: PlaneTakeoff,
+  landing: PlaneLanding,
+  car: CarFront,
+  walk: Footprints,
+  down: ChevronDown,
+  sun: Sun,
+  sunrise: Sunrise,
+  sunset: Sunset,
+  moon: Moon,
+  pin: MapPin,
   keyboard: Keyboard,
   muted: VolumeX,
   sound: Volume2,
@@ -56,10 +78,13 @@ const bindings = [
   ['Turn left / right', 'A', 'D'],
   ['Throttle up / down', '↑', '↓'],
   ['Fly a loop', 'L'],
-  ['Switch camera', 'C'],
+]
+const common = [
+  ['Fly / drive / walk', '1', '2', '3'],
+  ['Time of day', 'T'],
   ['City map', 'M'],
   ['Sound', 'U'],
-  ['Reset flight', 'R'],
+  ['Restart downtown', 'R'],
   ['Hide instruments', 'I'],
   ['Pause / resume', 'Space'],
 ]
@@ -67,12 +92,58 @@ export function initInterface() {
   document.querySelectorAll<HTMLElement>('[data-icon]').forEach((el) => {
     el.replaceWith(createElement(icons[el.dataset.icon as keyof typeof icons]))
   })
-  document.querySelector('.bindings')!.innerHTML = bindings
-    .map(
-      ([name, ...keys]) =>
-        '<div><span>' + name + '</span>' + keys.map((k) => '<kbd>' + k + '</kbd>').join('') + '</div>',
-    )
-    .join('')
+  setMode('fly')
+}
+export function setMode(mode: Mode) {
+  document.body.dataset.mode = mode
+  const flying = mode === 'fly',
+    driving = mode === 'drive'
+  const touch = matchMedia('(pointer:coarse)').matches
+  for (const id of ['fly', 'drive', 'walk']) element(id).setAttribute('aria-pressed', String(mode === id))
+  element('mode-name').textContent = flying ? 'Free flight' : driving ? 'Taxi' : 'On foot'
+  element('speed-label').textContent = flying ? 'Airspeed' : 'Speed'
+  element('street').hidden = flying
+  element('guide-title').textContent = flying
+    ? 'Flight controls'
+    : driving
+      ? 'Driving controls'
+      : 'Walking controls'
+  element('touch-guide').textContent = flying
+    ? 'Drag the stick to turn, climb or dive. Use + and − to adjust throttle. Tap the loop button for a vertical loop.'
+    : 'Use the stick to turn and move. Hold + to move forward or − to back up. Tap the ' +
+      (driving ? 'footprints to park and get out.' : 'car to return to your taxi.')
+  element('guide-note').textContent = flying
+    ? 'Drag to look around. Select Fly to take off or land at El Dorado. Clearance assist helps you avoid terrain and buildings.'
+    : driving
+      ? 'Drag to look around. Switch to Walk to park and explore, then choose Drive to return to your taxi.'
+      : 'Drag to look around. Choose a landmark on the map to explore it on foot. Switch to Drive to return to your taxi.'
+  iconButton(
+    'loop',
+    flying ? 'loop' : driving ? 'walk' : 'car',
+    flying ? 'Loop' : driving ? 'Park and walk' : 'Return to taxi',
+  )
+  element('faster').setAttribute('aria-label', flying ? 'More throttle' : 'Forward')
+  element('slower').setAttribute('aria-label', flying ? 'Less throttle' : 'Brake or reverse')
+  element('stick').setAttribute('aria-label', flying ? 'Turn and change pitch' : 'Turn and move')
+  const movement = flying
+    ? bindings
+    : [
+        [driving ? 'Accelerate / brake or reverse' : 'Forward / back', 'W', 'S'],
+        ['Turn left / right', 'A', 'D'],
+        [driving ? 'Park and walk' : 'Return to taxi', 'E'],
+        ...(!driving ? [['Run', 'Shift']] : []),
+      ]
+  if (!touch)
+    document.querySelector('.bindings')!.innerHTML = [
+      ...movement,
+      ...(mode === 'walk' ? [] : [['Switch camera', 'C']]),
+      ...common,
+    ]
+      .map(
+        ([name, ...keys]) =>
+          '<div><span>' + name + '</span>' + keys.map((k) => '<kbd>' + k + '</kbd>').join('') + '</div>',
+      )
+      .join('')
 }
 
 const lake = sites.find((s) => s.id === 'simon')!
@@ -91,12 +162,14 @@ const plane = new Path2D(
 let filter: Filter = 'All'
 let markers: Marker[] = []
 let highlighted: Site | undefined
-function drawMap(f: Flight, visited: Set<string>, large: boolean) {
+const pointer = new Path2D('M0 -17 L13 14 L0 8 L-13 14 Z')
+function drawMap(f: Flight | Explorer, visited: Set<string>, large: boolean, world: World) {
+  const player = 'mode' in f ? f : undefined
   const canvas = large ? chart : mapCanvas
   const ctx = canvas.getContext('2d')!
   const size = canvas.width
   const layout = large ? chartLayout(f, filter, size) : undefined
-  const radius = layout?.radius ?? 2750
+  const radius = layout?.radius ?? (player ? (player.mode === 'drive' ? 330 : 140) : 2750)
   const cx = layout?.cx ?? f.x
   const cz = layout?.cz ?? f.z
   const factor = size / (2 * radius)
@@ -113,6 +186,26 @@ function drawMap(f: Flight, visited: Set<string>, large: boolean) {
   ctx.fillStyle = '#32859a'
   ctx.fill(water)
   ctx.restore()
+  if (!large && player) {
+    ctx.lineCap = 'round'
+    for (const s of world.streets.nearby(cx, cz, radius * 1.43)) {
+      ctx.strokeStyle = s.bus ? '#de8b74' : '#d3dad5'
+      ctx.lineWidth = Math.max(2, s.half * 1.5 * factor)
+      ctx.beginPath()
+      ctx.moveTo(sx(s.x), sy(s.z))
+      ctx.lineTo(sx(s.x + s.dx * s.length), sy(s.z + s.dz * s.length))
+      ctx.stroke()
+    }
+    if (player.parked) {
+      ctx.fillStyle = '#ffca35'
+      ctx.strokeStyle = '#162d34'
+      ctx.lineWidth = 3
+      ctx.beginPath()
+      ctx.arc(sx(player.parked.x), sy(player.parked.z), 9, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.stroke()
+    }
+  }
   if (!large) {
     ctx.save()
     ctx.translate(size / 2, size / 2)
@@ -170,12 +263,12 @@ function drawMap(f: Flight, visited: Set<string>, large: boolean) {
   ctx.strokeStyle = '#102637'
   ctx.lineWidth = 4
   ctx.lineJoin = 'round'
-  ctx.stroke(plane)
-  ctx.fill(plane)
+  ctx.stroke(player ? pointer : plane)
+  ctx.fill(player ? pointer : plane)
   ctx.restore()
 }
 
-export function createHud(world: World, flight: Flight, startAt: (site: Site) => void) {
+export function createHud(world: World, actor: () => Flight | Explorer, startAt: (site: Site) => void) {
   let visited = new Set<string>()
   try {
     const saved = JSON.parse(localStorage.getItem('bogota:visited') || '[]')
@@ -210,7 +303,7 @@ export function createHud(world: World, flight: Flight, startAt: (site: Site) =>
     if (highlighted === site) return
     highlighted = site
     for (const label of labels) label.btn.classList.toggle('highlight', label.site === site)
-    drawMap(flight, visited, true)
+    drawMap(actor(), visited, true, world)
   }
   const filters = (['All', ...regions] as const).map((region) => {
     const button = document.createElement('button')
@@ -257,6 +350,9 @@ export function createHud(world: World, flight: Flight, startAt: (site: Site) =>
     until = performance.now() + 2400
   }
   function update() {
+    const flight = actor()
+    const explorer = 'mode' in flight ? flight : undefined
+    if (explorer) element('street-name').textContent = explorer.streetName
     const { x, y, z, heading, throttle, speed } = flight
     const degrees = (((heading / radians) % 360) + 360) % 360
     const headingText = String(Math.round(degrees) % 360).padStart(3, '0') + '°'
@@ -276,7 +372,7 @@ export function createHud(world: World, flight: Flight, startAt: (site: Site) =>
       tick.style.left = 50 + (value - degrees) * 0.9 + '%'
     }
     element('altitude').textContent = number.format(y)
-    element('speed').textContent = String(Math.round(speed * 3.6))
+    element('speed').textContent = String(Math.round(Math.abs(speed) * 3.6))
     const power = Math.round(throttle * 100) + '%'
     element('throttle').textContent = power
     element('fill').style.width = power
@@ -287,7 +383,12 @@ export function createHud(world: World, flight: Flight, startAt: (site: Site) =>
     for (const label of visibleOrder) {
       const { site, position, node, pin } = label
       const d = Math.hypot(site.x - x, site.z - z)
-      if (flight.distance > 50 && d < 380 && Math.abs(position.y - y) < 650 && !visited.has(site.id)) {
+      if (
+        (explorer || flight.distance > 50) &&
+        d < (explorer ? 210 : 380) &&
+        Math.abs(position.y - y) < 650 &&
+        !visited.has(site.id)
+      ) {
         visited.add(site.id)
         toast('Discovered ' + site.name + ' · ' + visited.size + '/' + sites.length)
         pin.firstChild!.replaceWith(createElement(CircleCheck))
@@ -303,11 +404,11 @@ export function createHud(world: World, flight: Flight, startAt: (site: Site) =>
         py = ((1 - v.y) * innerHeight) / 2
       const compact = innerWidth < 875 || innerHeight < 560
       const space = (compact ? 48 : 56) + site.name.length * (compact ? 2.9 : 3.5)
-      const top = innerWidth < 640 ? 177 : innerHeight < 520 ? 110 : 153
+      const top = innerWidth < 640 ? 237 : innerHeight < 520 ? 110 : 153
       const hide =
         v.z > 1 ||
         v.z < -1 ||
-        d > 5400 ||
+        d > (explorer ? 800 : 5400) ||
         py < top ||
         py > innerHeight * 0.61 ||
         px < space ||
@@ -322,7 +423,7 @@ export function createHud(world: World, flight: Flight, startAt: (site: Site) =>
       label.distance.textContent = d < 1000 ? Math.round(d) + ' m' : (d / 1000).toFixed(1) + ' km'
     }
     element('notice').textContent = performance.now() < until ? notice : flight.assistance
-    drawMap(flight, visited, false)
+    drawMap(actor(), visited, false, world)
   }
   function showMap() {
     highlighted = undefined
@@ -332,11 +433,11 @@ export function createHud(world: World, flight: Flight, startAt: (site: Site) =>
       btn.classList.remove('highlight')
     }
     element('destinations').scrollTop = 0
-    drawMap(flight, visited, true)
+    drawMap(actor(), visited, true, world)
     element('found').textContent = visited.size + ' of ' + sites.length + ' discovered.'
   }
   map.onload = () => {
-    drawMap(flight, visited, false)
+    drawMap(actor(), visited, false, world)
     showMap()
   }
   return { update, toast, showMap }

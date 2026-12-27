@@ -1,45 +1,88 @@
 import * as THREE from 'three'
 import { type Ground, mapRadius, cellSize, gridSize } from './geography.ts'
+import { landscapeNoise } from './sky.ts'
+
+// The baked roofs are only useful from altitude. At street level the same
+// map classifies water, planted ground and paving for close-up materials.
+const groundColor = `
+  #include <map_fragment>
+  vec2 edge = abs(vMapUv - 0.5);
+  float outside = smoothstep(0.492, 0.5, max(edge.x,edge.y));
+  vec3 land = mix(diffuseColor.rgb, vec3(0.218,0.347,0.107), outside);
+  vec2 pos = (vMapUv-.5) * ${(2 * mapRadius).toFixed(1)};
+  float distanceToEye = length(vViewPosition);
+  float green = smoothstep(.025,.11,land.g - max(land.r,land.b));
+  float water = smoothstep(.05,.14,min(land.b,land.g)-land.r);
+  vec4 field = texture2D(terrainNoise,pos*.0018)-.5;
+  vec4 trees = texture2D(terrainNoise,pos*.019+field.r*.035)-.5;
+  float shade = field.r*.35 + field.g*.23 + field.b*.54 + trees.g*.5 + trees.b*.45;
+  vec3 canopy = land * (1.+shade) + vec3(.027,.024,.005) * (trees.r+field.g);
+  land = mix(land,canopy,green);
+
+  float closeUp = 1.-smoothstep(90.,355.,distanceToEye);
+  if (closeUp > .0) {
+    vec4 grain = texture2D(terrainNoise,pos*.52)-.5;
+    vec2 tile = pos * vec2(.86,1.72);
+    vec2 fw = fwidth(tile);
+    vec2 seams = abs(fract(tile+.5)-.5);
+    vec2 line = 1.-smoothstep(vec2(.0),fw+.013,seams);
+    float tileTint = textureLod(terrainNoise,(floor(tile)+.5)/256.,0.).a-.5;
+    float joints = (max(line.x,line.y)*.34-tileTint*.105)*(1.-smoothstep(.04,.28,max(fw.x,fw.y)));
+    vec3 paving = vec3(.36,.336,.29)*(1.-joints + grain.b*.28 + trees.r*.13 + grain.r*.17);
+    vec3 lawn = vec3(.146,.282,.083)*(1.+shade+grain.r*.4+grain.b*.54);
+    land = mix(land, mix(paving,lawn,green),closeUp*(1.-water));
+  }
+  diffuseColor.rgb = max(land,vec3(.0));
+`
 
 export function makeTerrain(ground: Ground, texture: THREE.Texture) {
   texture.colorSpace = THREE.SRGBColorSpace
   texture.anisotropy = 4
   const half = ((gridSize - 1) / 2) * cellSize
-  const material = new THREE.MeshLambertMaterial({ map: texture, vertexColors: true, flatShading: true })
-  // The elevation grid extends beyond the painted city. Fade to vegetation
-  // before the last texel so roads never streak across the distant hills.
+  const material = new THREE.MeshLambertMaterial({ map: texture, vertexColors: true })
   material.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <map_fragment>',
-      `
-      #include <map_fragment>
-      vec2 edge = abs(vMapUv - 0.5);
-      float outside = smoothstep(0.492, 0.5, max(edge.x,edge.y));
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.218,0.347,0.107), outside);
-    `,
-    )
+    shader.uniforms.terrainNoise = { value: landscapeNoise() }
+    shader.fragmentShader =
+      'uniform sampler2D terrainNoise;\n' +
+      shader.fragmentShader.replace('#include <map_fragment>', groundColor)
   }
   const group = new THREE.Group()
-  const green = new THREE.Color()
+  const normal = new THREE.Vector3()
+  // Cache a one-cell border for shading and reuse the same tessellation in every patch.
+  const stride = gridSize + 2
+  const heights = new Float32Array(stride * stride)
+  for (let j = 0; j < stride; j++)
+    for (let i = 0; i < stride; i++) {
+      heights[j * stride + i] = ground((i - 1) * cellSize - half, (j - 1) * cellSize - half)
+    }
+  const patch = new THREE.PlaneGeometry(2048, 2048, 32, 32)
   // Keep each patch independently cullable outside the camera frustum.
   for (let x = -half; x < half; x += 2048) {
     for (let z = -half; z < half; z += 2048) {
-      const g = new THREE.PlaneGeometry(2048, 2048, 32, 32)
+      const g = patch.clone()
       const pos = g.attributes.position
       const colors = new Float32Array(pos.count * 3)
       for (let i = 0; i < pos.count; i++) {
         const u = x + (i % 33) * cellSize
         const v = z + Math.floor(i / 33) * cellSize
-        const y = ground(u, v)
+        const index = ((v + half) / cellSize + 1) * stride + (u + half) / cellSize + 1
+        const y = heights[index]
         pos.setXYZ(i, u, y, v)
         g.attributes.uv.setXY(i, u / (2 * mapRadius) + 0.5, 0.5 - v / (2 * mapRadius))
+        // The same finite differences on either side of patch boundaries
+        // give continuous highlights without moving the collision surface.
+        const w = heights[index - 1],
+          e = heights[index + 1]
+        const n = heights[index - stride],
+          s = heights[index + stride]
+        normal.set(w - e, 2 * cellSize, n - s).normalize()
+        g.attributes.normal.setXYZ(i, normal.x, normal.y, normal.z)
         const t = THREE.MathUtils.smoothstep(y, 2600, 2830)
-        const shade =
-          Math.sin(u * 0.005 + Math.sin(v * 0.003)) * Math.cos(v * 0.008) * 0.14 +
-          Math.sin(u * 0.015 - v * 0.012) * 0.06 +
-          Math.sin(u * 25 + v * 12) * 0.05
-        green.setRGB(1 - t * (0.88 + shade * 0.62), 1 - t * (0.61 + shade), 1 - t * (0.58 + shade))
-        colors.set([green.r, green.g, green.b], i * 3)
+        const hollow = THREE.MathUtils.clamp((w + e + n + s - 4 * y) / 90, -0.18, 0.34)
+        const shade = hollow + 0.092 * Math.sin(u * 0.004 + Math.sin(v * 0.003)) * Math.cos(v * 0.008)
+        colors[3 * i] = 1 - t * (0.81 + shade * 0.36)
+        colors[3 * i + 1] = 1 - t * (0.55 + shade * 0.72)
+        colors[3 * i + 2] = 1 - t * (0.48 + shade * 0.6)
       }
       g.setAttribute('color', new THREE.BufferAttribute(colors, 3))
       g.computeBoundingSphere()

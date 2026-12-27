@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
 type Point = [number, number, number]
 
@@ -37,14 +38,14 @@ class Airframe {
   }
 
   oval(center: Point, radii: Point, color: number) {
-    this.part(new THREE.SphereGeometry(1, 14, 8).scale(...radii).translate(...center), color)
+    this.part(new THREE.SphereGeometry(1, 28, 16).scale(...radii).translate(...center), color)
   }
 
   rod(a: Point, b: Point, radius: number, color: number, endRadius = radius) {
     const start = new THREE.Vector3(...a)
     const delta = new THREE.Vector3(...b).sub(start)
     const center = start.addScaledVector(delta, 0.5)
-    const geometry = new THREE.CylinderGeometry(endRadius, radius, delta.length(), radius > 0.1 ? 20 : 7)
+    const geometry = new THREE.CylinderGeometry(endRadius, radius, delta.length(), radius > 0.1 ? 32 : 12)
     geometry.applyQuaternion(
       new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), delta.normalize()),
     )
@@ -55,13 +56,13 @@ class Airframe {
     const geometry = new THREE.BufferGeometry()
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(this.positions, 3))
     geometry.setAttribute('color', new THREE.Float32BufferAttribute(this.colors, 3))
-    geometry.computeVertexNormals()
+    toCreasedNormals(geometry, Math.PI * 0.24)
     return new THREE.Mesh(
       geometry,
       new THREE.MeshStandardMaterial({
         vertexColors: true,
         side: THREE.DoubleSide,
-        flatShading: true,
+        flatShading: false,
         roughness: 0.48,
         metalness: 0.08,
       }),
@@ -252,10 +253,21 @@ export function createAircraft() {
     // Fuel caps and the break between each flap and aileron.
     body.oval([side * 1.12, 1.29, -1.16], [0.072, 0.02, 0.072], alloy)
     body.rod([side * 3.25, 1.304, -0.3], [side * 3.25, 1.236, 0.25], 0.01, honey)
-    body.oval([side * 5.62, 1.395, -0.75], [0.065, 0.052, 0.13], side < 0 ? 0xfc3224 : 0x2cffa3)
+    const tip = new THREE.Mesh(
+      new THREE.SphereGeometry(1, 16, 10),
+      new THREE.MeshBasicMaterial({ color: side < 0 ? 0xff3328 : 0x29ffab }),
+    )
+    tip.position.set(side * 5.62, 1.395, -0.75)
+    tip.scale.set(0.075, 0.068, 0.15)
+    model.add(tip)
   }
   airfoil(body, fin, 0)
-  body.oval([0, 1.43, 4.05], [0.052, 0.063, 0.074], 0xff3217)
+  const beacon = new THREE.Mesh(
+    new THREE.SphereGeometry(0.064, 16, 10),
+    new THREE.MeshBasicMaterial({ color: 0xff3217 }),
+  )
+  beacon.position.set(0, 1.43, 4.05)
+  model.add(beacon)
   body.rod([0, 1.23, -0.12], [0, 1.58, 0.05], 0.031, navy, 0.012)
   body.rod([0, -0.1, 3.51], [0, -0.38, 3.88], 0.042, alloy)
   body.oval([0, -0.38, 3.88], [0.072, 0.145, 0.145], rubber)
@@ -278,6 +290,7 @@ export function createAircraft() {
   function animate(elapsedSeconds: number, speedMps: number) {
     propeller.rotation.z += (elapsedSeconds - previousTime) * (37 + speedMps * 0.75)
     propeller.material.opacity = THREE.MathUtils.clamp(1 - speedMps / 60, 0.25, 1)
+    beacon.material.color.setHex(elapsedSeconds % 1.35 < 0.13 ? 0xffefcc : 0xff3217)
     previousTime = elapsedSeconds
   }
   return { model, animate }
