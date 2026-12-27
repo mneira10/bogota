@@ -99,3 +99,30 @@ test('tower heights are available before streaming, including when local data fa
   for (const mesh of scene.children)
     for (const a of Object.values(mesh.geometry.attributes)) assert.ok(a.array.every(Number.isFinite))
 })
+
+test('a sloping lot has a continuous foundation and a ridge above all four eaves', () => {
+  const data = new Int16Array([2, 4, 0, 0, 32, 0, 32, 16, 0, 16])
+  const ground = (x, z) => 2500 + x * 0.9 + z * 0.15
+  const baked = bakeBlock(data, ground)
+  const { geometry } = buildBlock(data, baked)
+  const p = geometry.attributes.position,
+    slab = geometry.attributes.slab
+  const eave = p.getY(0)
+  assert.ok(eave > ground(16, 8))
+  assert.ok(p.getY(4) > eave && p.getY(4) === p.getY(5))
+  assert.equal(slab.getW(4), -2)
+  let bottoms = 0
+  for (let i = 6; i < p.count; i++) {
+    if (p.getY(i) === eave) continue
+    assert.ok(p.getY(i) < ground(p.getX(i), p.getZ(i)))
+    bottoms++
+  }
+  assert.equal(bottoms, 8)
+  const indices = geometry.index.array
+  for (let i = 0; i < 18; i += 3) {
+    const [a, b, c] = indices.slice(i, i + 3)
+    const normal =
+      (p.getZ(b) - p.getZ(a)) * (p.getX(c) - p.getX(a)) - (p.getX(b) - p.getX(a)) * (p.getZ(c) - p.getZ(a))
+    assert.ok(normal > 0)
+  }
+})

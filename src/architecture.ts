@@ -1,3 +1,5 @@
+import { landscapeNoise } from './sky.ts'
+import { streetShade, streetLight } from './shadows.ts'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
@@ -70,10 +72,13 @@ export const tree = canopy(false)
 export const nearbyTree = canopy(true)
 
 const common = `
+  ${streetShade}
+  #include <logdepthbuf_pars_fragment>
   #include <fog_pars_fragment>
   #ifndef USE_FOG
     #define vFogDepth length(cameraPosition-world)
   #endif
+  uniform sampler2D grain;
   uniform vec3 sunDirection;
   uniform vec3 sunColor;
   uniform vec3 ambient;
@@ -92,6 +97,8 @@ const common = `
   }
 `
 const finish = `
+    #include <logdepthbuf_fragment>
+    color *= 1.-streetShadow(world,normalize(side))*vec3(.52,.48,.38);
     gl_FragColor = vec4(color,1.);
     #include <colorspace_fragment>
     #include <fog_fragment>
@@ -100,12 +107,15 @@ const finish = `
 const vertexProjection = `
     vec4 mvPosition = viewMatrix * vec4(world,1.);
     gl_Position = projectionMatrix * mvPosition;
+    #include <logdepthbuf_vertex>
     #include <fog_vertex>
   }
 `
 
 export function materials() {
   const uniforms = {
+    ...streetLight,
+    grain: { value: landscapeNoise() },
     night: { value: 0 },
     sunDirection: { value: new THREE.Vector3(-0.72, 0.95, -0.62).normalize() },
     ambient: { value: new THREE.Color(0.44, 0.45, 0.5) },
@@ -117,6 +127,8 @@ export function materials() {
     varying vec3 world;
     varying vec3 side;
     varying vec2 coord;
+    #include <common>
+    #include <logdepthbuf_pars_vertex>
     #include <fog_pars_vertex>
   `
   const walls = new THREE.ShaderMaterial({
@@ -163,7 +175,8 @@ export function materials() {
         style = vec3(slab.z,0.,slab.w);
         side = normal;
         tint = paint;
-        coord = uv;
+        // The exterior ring runs from right to left as seen from the sidewalk.
+        coord = slab.w<-.5 ? uv : vec2(1.-uv.x,uv.y);
         world = position;
         #endif
         ` +
@@ -187,7 +200,8 @@ export function materials() {
         if(style.z<-.5){
           // The roof coordinates are shared by all sections of one parcel.
           // Terrace stone, ribbed clay tile and standing seams follow the block.
-          vec2 p = mat2(.924,-.382,.382,.924)*coord;
+          vec2 p = style.z < -1.5 ? coord : mat2(.924,-.382,.382,.924)*coord;
+          if(style.z < -1.5) illumination=light(normalize(cross(dFdx(world),dFdy(world))));
           vec2 slab = p/vec2(2.4,1.2);
           vec2 f = abs(fract(slab)-.5);
           float grout = smoothstep(.47,.5,max(f.x,f.y))*(1.-smoothstep(.05,.31,fwidth(slab.y)));
@@ -195,12 +209,14 @@ export function materials() {
           color = concrete*(.9+.16*hash(floor(slab))-.21*grout);
           if(size.y<24. && seed<.48){
             color=mix(vec3(.35,.092,.049),vec3(.69,.27,.135),seed*2.);
-            color*=.87+.13*cos(p.x*28.)*(1.-smoothstep(.04,.23,fwidth(p.x)));
+            vec2 tile=p*vec2(4.8,3.2);
+            float groove=.72+.18*cos(tile.x*6.283)+.10*fract(tile.y);
+            color*=mix(groove, .82, smoothstep(.09,.69,max(fwidth(tile.x),fwidth(tile.y))));
           }else if(seed>.82){
             color=mix(vec3(.26,.31,.35),vec3(.59,.64,.67),fract(seed*30.));
             color*=1.-.26*step(.935,fract(p.y*1.24))*(1.-smoothstep(.06,.48,fwidth(p.y)));
           }
-          color*=illumination;
+          color*=(.84+.23*texture2D(grain,p*.055).r)*illumination;
         }else if (style.z>1.5){
           color = mix(vec3(.66,.60,.49),tint,.27)*illumination*(.89+.11*side.y);
         }else if (style.z>.5){
@@ -250,7 +266,7 @@ export function materials() {
           float farFade=smoothstep(.2,.7,fwidth(grid.y));
           float room=hash(cell+seed*41.+floor(side.xz*5.+.5));
           vec2 opening = shop ? vec2(.435,.348) : office ? vec2(.472,.39) :
-            vec2(.27+.096*seed, .264+.045*seed);
+            vec2(.22+.125*seed, .241+.063*seed);
           float window = pane(q,opening,aa);
           float frame = max(0.,pane(q,opening+.032,aa)-window);
           if(size.x<1.68){window=0.;frame=0.;}
@@ -258,6 +274,18 @@ export function materials() {
             window=0.;frame=0.;
           }
           vec3 wall = tint;
+          if(vFogDepth<265.){
+            vec4 wear=texture2D(grain,vec2(x,y)*vec2(.13,.036));
+            float streak=wear.r*.18+wear.g*.14+wear.b*.064;
+            wall*=.784+streak+.037*hash(vec2(cell.y,seed));
+            float sill = smoothstep(opening.x+.05,opening.x+.076,q.x);
+            if(uv.y<.5-opening.y && !shop && !office)
+              wall*=1.-(1.-sill)*.38*smoothstep(.04,.5-opening.y,uv.y);
+            if(seed>.68){
+              float seam=1.-smoothstep(.006,.025+aa.x,abs(q.x-.488));
+              wall*=1.-.35*seam;
+            }
+          }
           if(seed<.68 && vFogDepth<145.){
             vec2 brick = vec2(x/.31,y/.125);
             brick.x += mod(floor(brick.y),2.)*.5;
@@ -283,38 +311,63 @@ export function materials() {
           float along = dot(view,vec3(side.z,0.,-side.x));
           float facing=max(.12,dot(view,side));
           // Parallax of the inner opening and reflected sky on the outer glass.
-          vec2 inset = uv-.5+vec2(along,view.y)*.047/facing;
+          vec2 inset = uv-.5-vec2(along,view.y)*.047/facing;
           float recess = pane(abs(inset),opening,aa);
           float sky = smoothstep(-.24,.63,-view.y+.2*uv.y);
           vec3 glass = mix(vec3(.034,.076,.092),vec3(.19,.38,.51),sky);
           glass *= (.68+.48*room) * (ambient*1.3+.3*sunColor);
           float edge = max(0.,1.-facing);
           glass += vec3(.07,.12,.16)*edge*edge*(1.-night);
-          float lit = smoothstep(.57,.61,room)*night;
-          if(shop) lit=(.4+.6*room)*night;
+          float lit = smoothstep(.61,.66,room)*night;
+          if(shop) lit=(.21+.58*room)*night;
           vec3 interior=mix(vec3(1.,.45,.16),vec3(1.,.88,.62),fract(room*7.));
-          glass += lit*interior*(.6+.53*uv.y);
+          glass += lit*interior*(.24+.57*uv.y);
           glass *= .38+.62*recess;
-          if(vFogDepth<330.){
-            vec2 inside=uv-vec2(along,view.y)*.18/facing;
-            float blind = 1.-smoothstep(.0,.03,abs(inside.y-.69));
-            glass *= .83+.17*smoothstep(.11,.46,uv.y)-.18*blind;
+          if(vFogDepth<260. && window>.002){
+            // Ray from the pane to the first interior wall. Each bay has
+            // its own depth, curtain position, ceiling light and floor.
+            vec2 slope=-vec2(along,view.y)/facing;
+            vec2 reach=(.498-sign(slope)*(uv-.5))/max(abs(slope),vec2(.001));
+            float back=.47+.29*room;
+            float depth=min(back,min(reach.x,reach.y));
+            vec2 hit=uv+slope*depth;
+            float inner=depth==back?.76:reach.x<reach.y?.56:hit.y>.5?.96:.28;
+            float cornice=1.-smoothstep(.014,.034,min(hit.y,1.-hit.y));
+            inner*=.89+.11*depth-.12*cornice;
+            // Horizontal partitions, warm lamps and partly drawn curtains.
+            if(hit.y>.98 && depth>.12){
+              float lamp=length(vec2(hit.x-.5,depth-.34)*vec2(1.,1.9));
+              inner+=lit*1.4*(1.-smoothstep(.042,.094,lamp));
+            }
+            if(depth==back && room>.46 && hit.y<.4)inner*=.37;
+            vec2 curtain=uv+slope*.07;
+            if(!office && !shop && room>.28 && abs(curtain.x-.5)>.13+fract(room*11.)*.23){
+              inner=.51+.13*cos(curtain.x*103.)*(1.-smoothstep(.012,.042,aa.x));
+              glass=mix(glass,vec3(.47,.39,.3)*(illumination+lit*.87),.57);
+            }
+            glass*=inner;
             if (room<.23 && !shop) {
-              float slats=.73+.27*smoothstep(.1,.44,fract(inside.y*21.));
-              glass=mix(glass,vec3(.46,.415,.35)*illumination*slats,step(.56,inside.y)*.79);
+              float slats=.72+.28*smoothstep(.1,.44,fract(curtain.y*21.));
+              glass=mix(glass,vec3(.46,.415,.35)*illumination*slats,step(.56,curtain.y)*.79);
             }
-            float mullion=smoothstep(.007,.014+aa.x,q.x);
-            if(shop){
+            vec3 reflected=reflect(-view,side);
+            vec2 ray=reflected.xz*(1.8-reflected.y);
+            float clouds=texture2D(grain,ray*.24).r;
+            float horizon=smoothstep(.06,.46,reflected.y+.15*clouds);
+            vec3 reflection=mix(vec3(.06,.075,.08),vec3(.20,.36,.51)+clouds*.31,horizon);
+            glass=mix(glass,reflection*(.92-.86*night),.12+.39*edge*edge);
+            float mullion=smoothstep(.006,.011+aa.x,q.x);
+            if(shop || room<.33)
               mullion=min(mullion,smoothstep(.003,.008+aa.x,abs(q.x-.24)));
-              glass*=.73+.27*step(.035,abs(inside.y-.31));
-            }
-            glass*=mix(.21,1.,mullion);
-            if(abs(uv.y-.63)<.012 && !office) glass*=.45;
+            glass*=mix(.19,1.,mullion);
+            if(abs(uv.y-.67)<.012 && !office)glass*=.45;
           }
           float openingCoverage=size.x<1.68?0.:office?.63:.32;
           window=mix(window,openingCoverage,farFade);
           color=mix(wall,glass,window);
-          color=mix(color,vec3(.24,.23,.21)*illumination,frame*(1.-farFade));
+          vec3 trim=seed>.53?vec3(.088,.096,.101):vec3(.34,.29,.255);
+          trim*=uv.y<.5?1.27:.65;
+          color=mix(color,trim*illumination,frame*(1.-farFade));
           if(y<2.72 && size.x>2.8 && vFogDepth<155. && (shop || cell.x==0.)){
             // Metal framed entrances, with a recessed door, kick plate and pull.
             float door=uv.x*size.x/bays-(shop?1.5:size.x*.5/bays);
@@ -458,24 +511,38 @@ export function materials() {
           color+=night*(1.-frame)*glow*vec3(.84,.48,.20);
           color*=1.-.53*frame*detail;
         }else if(detail>0.){
-          float grain=hash(floor(coord*29.))-.5;
+          vec4 surface=texture2D(grain,coord*.13);
+          float fleck=surface.b-.5;
           float textureScale=1.;
           if(grass){
-            textureScale=.88+.23*hash(floor(coord*2.7))+.27*grain;
+            textureScale=.73+.36*surface.r+.28*surface.g+.27*fleck;
+            if(height>3.){
+              vec4 leaves=texture2D(grain,(localPos.xy+localPos.z*.69)*.29);
+              textureScale*=.54+leaves.g*.72+.44*leaves.b;
+              float edge=dot(normalize(side),normalize(cameraPosition-world));
+              if(edge<(leaves.b-.32)*.72*detail) discard;
+            }
           }else if (wood){
             float plank=fract(coord.x*3.3);
             float brace=abs(fract(coord.y/1.85)-.5);
-            textureScale=.82+.19*hash(vec2(floor(coord.x*3.3),0.))+.13*grain;
+            textureScale=.82+.19*hash(vec2(floor(coord.x*3.3),0.))+.13*fleck;
             textureScale*=.49+.51*smoothstep(.0,.043,min(plank,1.-plank));
             if(brace<.041) textureScale*=.61;
           }else if(side.y>.92 && height<9. && tint.r>tint.b){
-            textureScale=masonry(coord,vec2(1.15,.77),.014)+.095*grain;
+            textureScale=masonry(coord,vec2(1.15,.77),.014)+.095*fleck;
           }else if (tint.r>tint.b*1.05){
             bool tile=tint.r>tint.g*2.5;
             textureScale=mix(1.,masonry(coord,tile?vec2(.42,.17):vec2(.89,.38),.012),tile?.86:.43);
-            textureScale+=.092*grain;
+            textureScale+=.092*fleck;
+            if(church && abs(tint.r-.597)<.007 && abs(tint.g-.314)<.01) {
+              textureScale=masonry(coord,vec2(.65,.395),.015)*(.86+.26*surface.r+.19*fleck);
+              color*=mix(vec3(.84,.97,1.15),vec3(1.2,.92,.74),hash(floor(coord/vec2(.65,.395))));
+            }
           }
+          if(!grass)textureScale*=.90+.101*surface.g+.096*surface.r;
           color*=mix(1.,textureScale,detail);
+          if(church && tint.r>.99 && tint.g>.83 && tint.g<.865 && tint.b<.56)
+            color+=night*vec3(1.72,1.12,.52);
         }
         if(colpatria && height>30. && height<192. && abs(side.y)<.15 && tint.r>.42){
           vec3 leds = height>111.?vec3(1.,.64,.055):height>70.?vec3(.042,.22,1.):vec3(.94,.035,.046);
@@ -505,125 +572,4 @@ export function materials() {
     uniforms.ambient.value.copy(light.ambient)
   }
   return { walls, foliage, landmark, update }
-}
-
-// Project nearby footprints along the sun direction in one pass. Draping a
-// small patch over the terrain avoids a second scene render for shadow maps.
-export function contactShadows(
-  scene: THREE.Scene,
-  ground: (x: number, z: number) => number,
-  batches: { x: number; z: number; tileSize: number; isTree: boolean; mesh: THREE.InstancedMesh }[],
-) {
-  const material = new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    uniforms: { range: { value: 0 }, night: { value: 0 } },
-    vertexShader: `
-      attribute vec4 shape;
-      varying vec2 local;
-      varying vec4 profile;
-      varying vec2 world;
-      void main(){
-        local=uv;
-        profile=shape;
-        world=position.xz;
-        gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);
-      }
-    `,
-    fragmentShader: `
-      uniform float range;
-      uniform float night;
-      varying vec2 local;
-      varying vec4 profile;
-      varying vec2 world;
-      void main(){
-        vec2 extent=profile.xy;
-        vec2 offset=profile.zw;
-        float contact,projected;
-        if(extent.x<0.){
-          contact=1.-smoothstep(.2,1.8,length(local));
-          float d=length((local-offset)/extent);
-          projected=.87*(1.-smoothstep(.51,1.18,d));
-        }else{
-          contact=1.-smoothstep(.1,2.7,length(max(abs(local)-extent,0.)));
-          // The projected outline is bounded by the four extended edges
-          // and two more parallel to the direction of projection.
-          vec2 p=local-.5*offset;
-          vec2 edge=abs(p)-extent-.5*abs(offset);
-          vec2 n=vec2(-offset.y,offset.x)/max(.0001,length(offset));
-          float diagonal=abs(dot(p,n))-dot(extent,abs(n));
-          projected=1.-smoothstep(-.45,1.55,max(diagonal,max(edge.x,edge.y)));
-        }
-        float alpha=.19*contact+.295*projected*(1.-night);
-        alpha*=1.-smoothstep(.49,.77,distance(cameraPosition.xz,world)/range);
-        gl_FragColor=vec4(.035,.055,.087,alpha);
-      }
-    `,
-  })
-  const patch = new THREE.Mesh(new THREE.BufferGeometry(), material)
-  scene.add(patch)
-  let lastX = Infinity,
-    lastZ = Infinity
-  const lastSun = new THREE.Vector3()
-  return function update(x: number, z: number, light: CityLight, street: boolean) {
-    const radius = street ? 225 : 720
-    material.uniforms.night.value = light.night
-    const sun = light.sunDirection
-    if (
-      (x - lastX) ** 2 + (z - lastZ) ** 2 < (radius * 0.16) ** 2 &&
-      lastSun.distanceToSquared(sun) < 0.003 &&
-      radius === material.uniforms.range.value
-    )
-      return
-    material.uniforms.range.value = radius
-    lastX = x
-    lastZ = z
-    lastSun.copy(sun)
-    const positions: number[] = [],
-      coords: number[] = [],
-      shapes: number[] = [],
-      indices: number[] = []
-    for (const batch of batches) {
-      if (Math.max(Math.abs(batch.x - x), Math.abs(batch.z - z)) > radius + batch.tileSize * 0.5 + 24)
-        continue
-      const data = batch.mesh.instanceMatrix.array
-      const tree = batch.isTree
-      for (let i = 0; i < batch.mesh.count * 16; i += 16) {
-        const ox = data[i + 12],
-          oz = data[i + 14]
-        if ((ox - x) ** 2 + (oz - z) ** 2 > radius * radius) continue
-        const w = Math.sqrt(data[i] * data[i] + data[i + 2] * data[i + 2])
-        const c = data[i] / w,
-          s = data[i + 2] / w
-        const a = tree ? w : w * 0.5,
-          b = tree ? w * 0.93 : Math.sqrt(data[i + 8] ** 2 + data[i + 10] ** 2) * 0.5
-        const height = tree ? w * 1.4 : data[i + 5] - 5
-        const reach = Math.min(tree ? 12 : 27, height / Math.max(0.35, sun.y))
-        const du = -reach * (sun.x * c + sun.z * s),
-          dv = -reach * (sun.z * c - sun.x * s)
-        const nx = street ? Math.min(6, Math.ceil((2 * a + Math.abs(du)) / 9)) : 1
-        const nz = street ? Math.min(6, Math.ceil((2 * b + Math.abs(dv)) / 9)) : 1
-        for (let j = 0; j <= nz; j++)
-          for (let k = 0; k <= nx; k++) {
-            const u = du * 0.5 + (a + 3 + 0.5 * Math.abs(du)) * ((2 * k) / nx - 1)
-            const v = dv * 0.5 + (b + 3 + 0.5 * Math.abs(dv)) * ((2 * j) / nz - 1)
-            const px = ox + u * c - v * s,
-              pz = oz + u * s + v * c
-            const index = positions.length / 3
-            positions.push(px, ground(px, pz) + 0.146, pz)
-            coords.push(u, v)
-            shapes.push(tree ? -a : a, b, du, dv)
-            if (j && k) indices.push(index - nx - 2, index - 1, index, index - nx - 2, index, index - nx - 1)
-          }
-      }
-    }
-    patch.geometry.dispose()
-    const geometry = new THREE.BufferGeometry()
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(coords, 2))
-    geometry.setAttribute('shape', new THREE.Float32BufferAttribute(shapes, 4))
-    geometry.setIndex(indices)
-    patch.geometry = geometry
-    patch.visible = indices.length > 0
-  }
 }

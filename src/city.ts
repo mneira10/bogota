@@ -1,16 +1,9 @@
+import { casterLayer } from './shadows.ts'
 import * as THREE from 'three'
-import { type Ground, type Site, sites, footprintOf } from './geography.ts'
+import { type Ground, type Site, sites, footprintOf, foundation } from './geography.ts'
 import { createDistricts, blockAt } from './blocks.ts'
 import { createLandmark } from './landmarks.ts'
-import {
-  tower,
-  nearbyTower,
-  tree,
-  nearbyTree,
-  materials,
-  contactShadows,
-  type CityLight,
-} from './architecture.ts'
+import { tower, nearbyTower, tree, nearbyTree, materials, type CityLight } from './architecture.ts'
 
 const footprints = sites.map(footprintOf)
 const paint = [
@@ -229,7 +222,7 @@ export function createCity(
   }
 
   const districts = skyline
-    ? createDistricts(scene, ground, appearance.walls, skyline, mark, undefined, worker)
+    ? createDistricts(scene, ground, appearance.walls, skyline, mark, undefined, worker, streetClearance)
     : undefined
   const collisions = collisionIndex(
     buildings.byteLength / 8 + trees.byteLength / 4,
@@ -267,6 +260,7 @@ export function createCity(
         entries.length,
       )
       const range = isTree ? 1850 : key > 5000 ? 6500 : 2900
+      if (isTree) mesh.layers.enable(casterLayer)
       mesh.count = 0
       for (const i of entries) {
         const ox = words[i],
@@ -292,14 +286,20 @@ export function createCity(
           )
           if (!lot) continue
           const { x, z, w, d, angle } = lot
-          const y = ground(x, z)
+          // The distant substitute still needs to reach the hillside.
+          const c = Math.abs(Math.cos(angle)),
+            s = Math.abs(Math.sin(angle))
+          const a = 0.5 * (w * c + d * s),
+            b = 0.5 * (d * c + w * s)
+          const { base: y, low } = foundation(ground, x - a, z - b, x + a, z + b)
+          const bottom = Math.min(y - 5, low - 1)
           const floors = bytes[i * 2 + 7]
           const h = floors * (floors > 6 ? 3.6 : 3.85) + 2
           const palette = floors > 7 ? highrise : paint
           matrix
             .makeRotationY(-angle)
-            .scale(scale.set(w, h + 5, d))
-            .setPosition(x, y - 5, z)
+            .scale(scale.set(w, y + h - bottom, d))
+            .setPosition(x, bottom, z)
           color.set(palette[hash % palette.length])
           collisions.add(x, z, w * 0.5, d * 0.5, angle, key)
           if (!districts && h > 17) mark(x, z, y + h + 3, Math.max(w, d) * 0.56)
@@ -317,12 +317,12 @@ export function createCity(
   }
   addBatches(buildings, false)
   addBatches(trees, true)
-  const shadows = contactShadows(scene, ground, batches)
 
   const landmarks = footprints.map(({ site, radius, distance }) => {
     const g = createLandmark(site.id)
     const mesh = g.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.Material>
     mesh.material.dispose()
+    mesh.layers.enable(casterLayer)
     const { sample, heights, width, depth } = landmarkSurface(site, mesh.geometry)
     const church = ['usaquen', 'monserrate', 'guadalupe', 'bolivar', 'lourdes', 'templo'].includes(site.id)
     mesh.material = appearance.landmark(heights, width, depth, church, site.id === 'colpatria')
@@ -346,6 +346,9 @@ export function createCity(
     )
   }
   return {
+    get revision() {
+      return districts?.revision ?? 0
+    },
     obstacle: (x: number, z: number) => obstacles.get(Math.floor(x / 24) * 2000 + Math.floor(z / 24)) || 0,
     surface(x: number, z: number) {
       const h = landmarkAt(x, z)?.sample(x, z) ?? 0
@@ -364,10 +367,9 @@ export function createCity(
       )
     },
     update(x: number, z: number, lighting?: CityLight, streetLevel = false) {
-      districts?.update(x, z)
+      districts?.update(x, z, streetLevel)
       if (lighting) {
         appearance.update(lighting)
-        shadows(x, z, lighting, streetLevel)
       }
       for (const batch of batches) {
         const dx = Math.abs(x - batch.x),

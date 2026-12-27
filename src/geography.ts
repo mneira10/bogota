@@ -18,6 +18,8 @@ export type Site = {
   scale: number
   // World-space clearance around the model, aligned with its local axes.
   footprint: [width: number, depth: number]
+  // Disjoint modelled plots, in local metres, when public roads cross the site.
+  plots?: [x: number, z: number, width: number, depth: number][]
   heading: number
   approachDistance?: number
 }
@@ -137,12 +139,16 @@ export const sites: Site[] = [
     approachDistance: 900,
     name: 'Plaza de Usaquén',
     region: 'North',
-    x: 7679,
-    z: -7198,
-    rotation: -1.73,
+    x: 7664,
+    z: -7207,
+    rotation: -2,
     height: 30,
-    scale: 1.12,
-    footprint: [142, 164],
+    scale: 1,
+    footprint: [96, 172],
+    plots: [
+      [0, -1, 66, 62],
+      [-6, -64, 74, 40],
+    ],
     heading: 100,
   },
   {
@@ -348,3 +354,39 @@ export const shoreline = [
   [-206, 17],
   [-279, 36],
 ]
+
+// A level roof must clear the uphill side of a lot and the footing must
+// reach its downhill side. On our piecewise planar terrain the extrema
+// occur at box corners, grid vertices or grid edges crossing the boundary.
+export function foundation(ground: Ground, x0: number, z0: number, x1: number, z1: number) {
+  const center = ground((x0 + x1) * 0.5, (z0 + z1) * 0.5)
+  let low = center,
+    high = center
+  const sample = (x: number, z: number) => {
+    const h = ground(x, z)
+    low = Math.min(low, h)
+    high = Math.max(high, h)
+  }
+  sample(x0, z0)
+  sample(x1, z0)
+  sample(x1, z1)
+  sample(x0, z1)
+  const sx = Math.ceil(x0 / cellSize) * cellSize,
+    sz = Math.ceil(z0 / cellSize) * cellSize
+  for (let x = sx; x < x1; x += cellSize) {
+    sample(x, z0)
+    sample(x, z1)
+    for (let z = sz; z < z1; z += cellSize) sample(x, z)
+  }
+  for (let z = sz; z < z1; z += cellSize) {
+    sample(x0, z)
+    sample(x1, z)
+  }
+  for (let k = Math.ceil((x0 + z0) / cellSize) * cellSize; k < x1 + z1; k += cellSize) {
+    const a = Math.max(x0, k - z1),
+      b = Math.min(x1, k - z0)
+    sample(a, k - a)
+    sample(b, k - b)
+  }
+  return { base: Math.max(center, high - 1.25), low }
+}

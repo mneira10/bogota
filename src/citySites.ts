@@ -105,7 +105,7 @@ export function parque93(s: Site) {
   digits.forEach((mask, digit) => {
     for (let i = 0; i < mask.length; i++) {
       if (mask[i] === '1')
-        s.box(-6 + digit * 7 + (i % 3) * 2, 1 + (4 - Math.floor(i / 3)) * 2, 18, 2.1, 2.1, 2, wall)
+        s.box(-6 + digit * 7 + (i % 3) * 2, 0.59 + (4 - Math.floor(i / 3)) * 2, 18, 2.1, 2.1, 2, wall)
     }
   })
 }

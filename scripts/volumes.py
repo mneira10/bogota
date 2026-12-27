@@ -42,10 +42,11 @@ def barriers():
     buffers = sh.buffer(roads, (segments[:, 5] & 255) * 0.5 + 1.58, quad_segs=3)
     reserved = []
     for s in zones["sites"]:
-        w, d = np.array(s["footprint"]) / 2 + 1.5
         c, a = np.cos(s["rotation"]), np.sin(s["rotation"])
-        corners = np.array([[-w, -d], [-w, d], [w, d], [w, -d]]) @ [[c, -a], [a, c]]
-        reserved.append(sh.Polygon(corners + [s["x"], s["z"]]))
+        for x, z, width, depth in s.get("plots", [[0, 0, *s["footprint"]]]):
+            w, d = width / 2 + 1.5, depth / 2 + 1.5
+            corners = np.array([[-w, -d], [-w, d], [w, d], [w, -d]]) + [x, z]
+            reserved.append(sh.Polygon(corners @ [[c, -a], [a, c]] + [s["x"], s["z"]]))
     for points in zones["strips"]:
         reserved.append(sh.LineString([(p["x"], p["z"]) for p in points]).buffer(65))
     return sh.STRtree(np.concatenate((buffers, reserved)))

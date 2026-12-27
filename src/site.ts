@@ -4,6 +4,15 @@ export type Point = [number, number, number]
 export const tau = Math.PI * 2
 const cube = new THREE.BoxGeometry()
 const crown = new THREE.DodecahedronGeometry(1)
+const leaves = new THREE.IcosahedronGeometry(1, 1)
+const leaf = leaves.attributes.position
+for (let i = 0; i < leaf.count; i++) {
+  const x = leaf.getX(i),
+    y = leaf.getY(i),
+    z = leaf.getZ(i)
+  const r = 1 + 0.14 * Math.sin(9 * x + 6 * y) * Math.cos(7 * z - 3 * x)
+  leaf.setXYZ(i, x * r, y * r, z * r)
+}
 export const wall = 0xfff7de,
   tile = 0xc4633f,
   stone = 0xd9c7a6,
@@ -49,6 +58,11 @@ export class Site {
     this.add(crown, color)
   }
 
+  cluster(x: number, y: number, z: number, rx: number, ry: number, rz: number, color: number) {
+    this.transform.makeScale(rx, ry, rz).setPosition(x, y, z)
+    this.add(leaves, color)
+  }
+
   face(a: Point, b: Point, c: Point, color: number, d?: Point) {
     const { r, g, b: blue } = this.tint.setHex(color)
     this.vertices.push(...a, ...b, ...c)
@@ -72,8 +86,8 @@ export class Site {
 
 export function trees(s: Site, x: number, y: number, z: number, h: number) {
   s.box(x, y, z, h * 0.1, h * 0.6, h * 0.1, 0x76604a)
-  s.oval(x, y + h * 0.65, z, h * 0.31, h * 0.43, h * 0.29, 0x47734b)
-  s.oval(x + h * 0.09, y + h * 0.78, z, h * 0.22, h * 0.34, h * 0.24, 0x7c994e)
+  s.cluster(x, y + h * 0.65, z, h * 0.31, h * 0.43, h * 0.29, 0x47734b)
+  s.cluster(x + h * 0.09, y + h * 0.78, z, h * 0.22, h * 0.34, h * 0.24, 0x7c994e)
 }
 
 export function spire(s: Site, x: number, y: number, z: number, height: number) {
@@ -107,7 +121,33 @@ export function gable(s: Site, x: number, y: number, z: number, w: number, d: nu
   s.box(x, y + rise - 0.15, z, 0.6, 0.42, d, 0x9e462e)
 }
 
-export function arch(s: Site, x: number, y: number, z: number, w: number, h: number, color = dark) {
-  s.box(x, y, z, w, h - w / 2, 0.38, color)
-  s.oval(x, y + h - w / 2, z, w * 0.53, w * 0.53, 0.33, color)
+// One continuous arched opening with a flat face. Overlapping an ellipsoid
+// and a box made triangular patches show through the window at an angle.
+export function arch(
+  s: Site,
+  x: number,
+  y: number,
+  z: number,
+  w: number,
+  h: number,
+  color = dark,
+  yaw = 0,
+  depth = 0.38,
+) {
+  const r = w * 0.5
+  const center = y + h - r
+  const c = Math.cos(yaw),
+    sn = Math.sin(yaw)
+  const point = (u: number, v: number, d: number): Point => [x + c * u + sn * d, v, z - sn * u + c * d]
+  const a = depth * 0.5
+  s.box(x, y, z, w, h - r, depth, color, yaw)
+  for (let i = 0; i < 16; i++) {
+    const t = (i * Math.PI) / 16,
+      next = t + Math.PI / 16
+    const p = (d: number) => point(r * Math.cos(t), center + r * Math.sin(t), d)
+    const q = (d: number) => point(r * Math.cos(next), center + r * Math.sin(next), d)
+    s.face(point(0, center, a), p(a), q(a), color)
+    s.face(point(0, center, -a), q(-a), p(-a), color)
+    s.face(p(a), p(-a), q(-a), color, q(a))
+  }
 }

@@ -29,6 +29,51 @@ export function distanceTo(s: Street, x: number, z: number) {
   return Math.sqrt(dx * dx + dz * dz)
 }
 
+// Clip the occupied part of a street to the rotated site boundary. A long
+// approach can cross a corner or continue beyond the far side of a landmark.
+const lots = sites.map(footprintOf)
+export function streetIntervals(x: number, z: number, u: number, v: number) {
+  const midX = (x + u) * 0.5,
+    midZ = (z + v) * 0.5
+  const reach = Math.max(Math.abs(u - x), Math.abs(v - z)) * 0.5
+  let intervals = [[0, 1]]
+  for (const { site, radius } of lots) {
+    if (Math.abs(midX - site.x) > radius + reach || Math.abs(midZ - site.z) > radius + reach) continue
+    const c = Math.cos(site.rotation),
+      s = Math.sin(site.rotation)
+    const dx = x - site.x,
+      dz = z - site.z
+    const plots = site.plots ?? [[0, 0, ...site.footprint]]
+    for (const [px, pz, w, d] of plots) {
+      const pad = site.plots ? 0 : -6
+      let enter = 0,
+        exit = 1
+      for (const [start, delta, bound] of [
+        [dx * c - dz * s - px, (u - x) * c - (v - z) * s, w * 0.5 + pad],
+        [dx * s + dz * c - pz, (u - x) * s + (v - z) * c, d * 0.5 + pad],
+      ]) {
+        if (Math.abs(delta) < 1e-8) {
+          if (Math.abs(start) >= bound) exit = -1
+          continue
+        }
+        const a = (-bound - start) / delta,
+          b = (bound - start) / delta
+        enter = Math.max(enter, Math.min(a, b))
+        exit = Math.min(exit, Math.max(a, b))
+      }
+      if (exit <= enter) continue
+      intervals = intervals.flatMap(([a, b]) => {
+        if (b <= enter || a >= exit) return [[a, b]]
+        const pieces = []
+        if (a < enter) pieces.push([a, enter])
+        if (exit < b) pieces.push([exit, b])
+        return pieces
+      })
+    }
+  }
+  return intervals
+}
+
 export class Streets {
   private grid = new Map<number, Street[]>()
   edges: Street[] = []
@@ -38,7 +83,7 @@ export class Streets {
     const count = header.getUint32(0, true)
     const names = JSON.parse(new TextDecoder().decode(new Uint8Array(data, 4, count))) as string[]
     const positions = new Int16Array(data, 4 + count)
-    const lots = sites.map(footprintOf)
+    let splitId = -1
     for (let i = 0; i < positions.length; i += 6) {
       const x = positions[i] * 0.5,
         z = positions[i + 1] * 0.5,
@@ -49,42 +94,33 @@ export class Streets {
       const midX = (x + u) * 0.5,
         midZ = (z + v) * 0.5
       if (exclude(midX, midZ, 8)) continue
-      // Don't cut through hand-modelled squares or the airport concourse.
-      if (
-        lots.some((l) => {
-          if (
-            Math.abs(midX - l.site.x) > l.radius + length / 2 ||
-            Math.abs(midZ - l.site.z) > l.radius + length / 2
-          )
-            return false
-          const count = Math.ceil(length / 6)
-          for (let j = 0; j <= count; j++) {
-            if (l.distance(x + ((u - x) * j) / count, z + ((v - z) * j) / count) < -6) return true
+      for (const [begin, end] of streetIntervals(x, z, u, v)) {
+        if ((end - begin) * length < 1 && end - begin < 1) continue
+        const ax = x + (u - x) * begin,
+          az = z + (v - z) * begin
+        const bx = x + (u - x) * end,
+          bz = z + (v - z) * end
+        const flags = positions[i + 5] >> 8
+        const street: Street = {
+          id: begin === 0 ? i / 6 : splitId--,
+          x: ax,
+          z: az,
+          dx: (u - x) / length,
+          dz: (v - z) / length,
+          length: length * (end - begin),
+          half: (positions[i + 5] & 255) * 0.5,
+          oneWay: !!(flags & 1),
+          bus: !!(flags & 2),
+          name: names[positions[i + 4]],
+        }
+        this.edges.push(street)
+        for (let a = Math.floor(Math.min(ax, bx) / cell); a <= Math.floor(Math.max(ax, bx) / cell); a++) {
+          for (let b = Math.floor(Math.min(az, bz) / cell); b <= Math.floor(Math.max(az, bz) / cell); b++) {
+            const k = key(a, b)
+            let bucket = this.grid.get(k)
+            if (!bucket) this.grid.set(k, (bucket = []))
+            bucket.push(street)
           }
-          return false
-        })
-      )
-        continue
-      const flags = positions[i + 5] >> 8
-      const street: Street = {
-        id: i / 6,
-        x,
-        z,
-        dx: (u - x) / length,
-        dz: (v - z) / length,
-        length,
-        half: (positions[i + 5] & 255) * 0.5,
-        oneWay: !!(flags & 1),
-        bus: !!(flags & 2),
-        name: names[positions[i + 4]],
-      }
-      this.edges.push(street)
-      for (let a = Math.floor(Math.min(x, u) / cell); a <= Math.floor(Math.max(x, u) / cell); a++) {
-        for (let b = Math.floor(Math.min(z, v) / cell); b <= Math.floor(Math.max(z, v) / cell); b++) {
-          const k = key(a, b)
-          let bucket = this.grid.get(k)
-          if (!bucket) this.grid.set(k, (bucket = []))
-          bucket.push(street)
         }
       }
     }

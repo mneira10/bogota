@@ -169,18 +169,24 @@ function runwayLights(ground: Ground) {
       blending: THREE.AdditiveBlending,
       vertexColors: true,
       vertexShader: `
+      #include <common>
+      #include <logdepthbuf_pars_vertex>
       uniform float night;
       varying vec3 tint;
       void main(){
         vec4 p=modelViewMatrix*vec4(position,1.);
         gl_Position=projectionMatrix*p;
+      #include <logdepthbuf_vertex>
         gl_PointSize=clamp(220./-p.z,2.,12.)*(1.+night);
         tint=color*(.48+.52*night)*(1.-smoothstep(2800.,6200.,-p.z));
       }
     `,
       fragmentShader: `
+      #include <logdepthbuf_pars_fragment>
       varying vec3 tint;
       void main(){
+      #include <logdepthbuf_fragment>
+
         float d=2.*distance(gl_PointCoord,vec2(.5));
         float glow=1.-smoothstep(.0,1.,d);
         gl_FragColor=vec4(tint,glow*glow);
@@ -206,13 +212,17 @@ function aircraftShadow(scene: THREE.Scene, ground: Ground) {
     polygonOffsetFactor: -3,
     polygonOffsetUnits: -3,
     vertexShader: `
+      #include <common>
+      #include <logdepthbuf_pars_vertex>
       varying vec2 local;
       void main() {
         local = position.xz;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.);
+      #include <logdepthbuf_vertex>
       }
     `,
     fragmentShader: `
+      #include <logdepthbuf_pars_fragment>
       uniform vec2 offset;
       uniform float height, strength;
       varying vec2 local;
@@ -221,6 +231,8 @@ function aircraftShadow(scene: THREE.Scene, ground: Ground) {
         return length(max(q,0.))+min(max(q.x,q.y),0.);
       }
       void main() {
+      #include <logdepthbuf_fragment>
+
         vec2 p = local-offset*1.2;
         float wing = box(p+vec2(0.,.75),vec2(5.45,.93-.05*abs(p.x)))-.13;
         float body = box(local,vec2(.58-.12*max(local.y,0.),3.))- .15;

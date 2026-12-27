@@ -1,3 +1,4 @@
+import { createStreetShadows } from './shadows.ts'
 import * as THREE from 'three'
 import { createAirport } from './airport.ts'
 import { clearRunway } from './runway.ts'
@@ -20,7 +21,12 @@ async function read(path: string) {
 }
 
 export async function loadWorld(canvas: HTMLCanvasElement) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
+  const renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: true,
+    logarithmicDepthBuffer: true,
+    powerPreference: 'high-performance',
+  })
   const [heights, buildings, trees, streetData, skyline, texture] = await Promise.all([
     read('elevation.bin'),
     read('buildings.bin'),
@@ -36,6 +42,7 @@ export async function loadWorld(canvas: HTMLCanvasElement) {
   const streets = new Streets(streetData, clearRunway)
   const camera = new THREE.PerspectiveCamera(52, 1, 0.65, 32000)
   const sky = createSky(scene)
+  const shade = createStreetShadows(renderer, scene)
   scene.add(makeTerrain(ground, texture))
   const city = createCity(
     scene,
@@ -210,6 +217,7 @@ export async function loadWorld(canvas: HTMLCanvasElement) {
         timeSampled = frames = 0
       }
     }
+    shade(x, ground(x, z), z, lighting.sunDirection, lighting.night, city.revision, !!player)
     renderer.render(scene, camera)
   }
   return {

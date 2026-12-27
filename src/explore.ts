@@ -69,7 +69,12 @@ export class Explorer {
     this.destination = destination
     if (mode === 'walk') {
       this.switchMode(city)
-      if (destination) {
+      if (destination?.id === 'usaquen') {
+        // Face the church across Carrera 6 from the plaza's central path.
+        this.x = x - 7 * Math.cos(destination.rotation) + 1.8 * Math.sin(destination.rotation)
+        this.z = z + 7 * Math.sin(destination.rotation) + 1.8 * Math.cos(destination.rotation)
+        this.heading = -destination.rotation
+      } else if (destination) {
         // Choose an open position on the landmark grounds, facing the model.
         search: for (const r of [24, 45, 70, 110, 170, 230])
           for (let i = 0; i < 12; i++) {
@@ -77,6 +82,11 @@ export class Explorer {
             const px = x + Math.sin(angle) * r,
               pz = z + Math.cos(angle) * r
             if (!inBounds(px, pz) || city.blocked(px, pz, 0.65)) continue
+            // Keep the initial sightline clear of nearby statues and walls.
+            if (
+              [2, 4, 6, 8].some((d) => city.blocked(px - Math.sin(angle) * d, pz - Math.cos(angle) * d, 0.68))
+            )
+              continue
             this.x = px
             this.z = pz
             this.heading = Math.atan2(x - px, pz - z)
@@ -119,7 +129,12 @@ export class Explorer {
   private locate(city: City) {
     const s = city.streets.nearest(this.x, this.z)
     const named = s?.name || [...city.streets.nearby(this.x, this.z, 16)].find((r) => r.name && !r.bus)?.name
-    this.streetName = named || this.destination?.name || 'Bogotá'
+    this.streetName =
+      this.destination &&
+      this.mode === 'walk' &&
+      Math.hypot(this.x - this.destination.x, this.z - this.destination.z) < 28
+        ? this.destination.name
+        : named || this.destination?.name || 'Bogotá'
     this.onRoad = city.streets.clearance(this.x, this.z) < 1.1
     this.lane = this.onRoad ? s : undefined
     this.nextSign = this.elapsed + 0.18

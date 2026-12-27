@@ -1,3 +1,5 @@
+import { streetShade, streetLight } from './shadows.ts'
+import { drape, type StripPoint } from './drape.ts'
 import * as THREE from 'three'
 import { landscapeNoise } from './sky.ts'
 import type { Ground } from './geography.ts'
@@ -6,10 +8,8 @@ import { along, type Street, type Streets } from './streets.ts'
 const roadMaterial = new THREE.ShaderMaterial({
   side: THREE.DoubleSide,
   fog: true,
-  polygonOffset: true,
-  polygonOffsetFactor: -1,
-  polygonOffsetUnits: -2,
   uniforms: {
+    ...streetLight,
     ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
     grain: { value: landscapeNoise() },
     headlights: { value: new THREE.Vector4() },
@@ -17,25 +17,33 @@ const roadMaterial = new THREE.ShaderMaterial({
     sunTint: { value: new THREE.Color() },
   },
   vertexShader: `
+  #include <common>
+  #include <logdepthbuf_pars_vertex>
   #include <fog_pars_vertex>
   attribute vec4 lane;
   attribute float junction;
   varying vec4 vLane;
   varying float margin;
   varying vec2 world;
+  varying float elevation;
   void main(){
     world=position.xz;
+    elevation=position.y;
     vLane=lane;
     margin=junction;
     vec4 mvPosition=modelViewMatrix*vec4(position,1.);
     gl_Position=projectionMatrix*mvPosition;
+    #include <logdepthbuf_vertex>
     #include <fog_vertex>
   }`,
   fragmentShader: `
+  #include <logdepthbuf_pars_fragment>
   #include <fog_pars_fragment>
+  ${streetShade}
   varying vec4 vLane;
   varying float margin;
   varying vec2 world;
+  varying float elevation;
   uniform float night;
   uniform sampler2D grain;
   uniform vec3 sunTint;
@@ -46,6 +54,7 @@ const roadMaterial = new THREE.ShaderMaterial({
     return fract((a.x+a.y)*a.z);
   }
   void main(){
+    #include <logdepthbuf_fragment>
     float crossRoad=vLane.x;
     float x=abs(crossRoad),w=vLane.z,t=vLane.y;
     bool bus=vLane.w>1.5;
@@ -76,14 +85,14 @@ const roadMaterial = new THREE.ShaderMaterial({
       float faded=.8*min(1.,.21/aa);
       color=mix(color,marking,faded*lane);
       color=mix(color,bus?vec3(.88,.5,.08):vec3(.78,.76,.65),line*faded);
-      if(!bus && t>7. && t<10. && x<w-.55 && w>3.5){
+      if(!bus && t>7. && t<10. && margin<3.98 && x<w-.55 && w>3.5){
         color=mix(color,vec3(.72,.7,.62),detail*.7*step(.48,fract(crossRoad)));
       }
     }
     color=mix(base+noise+blocks*.012*detail,color,paint);
     float lampX=distance(crossRoad,w-.6);
     float pool=exp(-.016*(lampX*lampX+pow(abs(mod(t,36.)-18.),2.)));
-    vec3 day=color*sunTint;
+    vec3 day=color*sunTint*(1.-streetShadow(vec3(world.x,elevation,world.y),vec3(0.,1.,0.))*vec3(.52,.48,.38));
     vec3 lit=color*(vec3(.105,.145,.23)+paint*pool*vec3(.85,.53,.25));
     vec2 delta=world-headlights.xy;
     float ahead=dot(delta,headlights.zw);
@@ -96,7 +105,37 @@ const roadMaterial = new THREE.ShaderMaterial({
   }`,
 })
 
-function roadMesh(roads: Street[], ground: Ground, near: boolean, streets: Streets) {
+// At a bend both segments use the same bisector and half-width. At a
+// crossing the paint stops short of the intersection, including tile seams.
+function join(streets: Streets, s: Street, end: boolean) {
+  const p = along(s, end ? s.length : 0)
+  const others = []
+  for (const road of streets.nearby(p.x, p.z, 0.02)) {
+    if (road === s) continue
+    const starts = Math.hypot(road.x - p.x, road.z - p.z) < 0.02
+    const sign = starts === end ? 1 : -1
+    others.push({ road, sign })
+  }
+  if (others.length === 1) {
+    const { road, sign } = others[0]
+    const dot = sign * (s.dx * road.dx + s.dz * road.dz)
+    const slope = (sign * (s.dz * road.dx - s.dx * road.dz)) / Math.max(0.001, 1 + dot)
+    const half = (s.half + road.half) * 0.5
+    if (dot > -0.45 && Math.abs(slope) * (half + 2.25) < Math.min(s.length, road.length) * 0.46)
+      return { slope, half, margin: -100, cap: false, extra: half < 4 ? 1.65 : 2.25 }
+  }
+  return {
+    slope: 0,
+    half: s.half,
+    extra: s.half < 4 ? 1.65 : 2.25,
+    margin: others.length ? Math.max(...others.map(({ road }) => road.half)) + 0.7 : -100,
+    cap:
+      others.length > 0 &&
+      others.every(({ road }) => s.half > road.half || (s.half === road.half && s.id < road.id)),
+  }
+}
+
+export function roadMesh(roads: Street[], ground: Ground, near: boolean, streets: Streets) {
   const junction: number[] = []
   const positions: number[] = [],
     lanes: number[] = [],
@@ -106,21 +145,64 @@ function roadMesh(roads: Street[], ground: Ground, near: boolean, streets: Stree
     const extra = s.bus ? 0.15 : s.half < 4 ? 1.65 : 2.25
     const width = s.half
     const across = near ? [-width - extra, -width, 0, width, width + extra] : [-width, width]
-    const count = Math.max(1, Math.ceil(s.length / (near ? 3 : 24)))
-    const lift = 0.095 + ((s.id * 37) % 47) * 0.0009
-    for (let j = 0; j <= count; j++) {
-      const t = ((s.length + 1.2) * j) / count - 0.6
-      for (let a = 0; a < across.length; a++) {
-        const offset = across[a]
-        const x = s.x + s.dx * t - s.dz * offset,
-          z = s.z + s.dz * t + s.dx * offset
-        const y = ground(x, z) + (Math.abs(offset) > width ? 0.044 : lift)
+    const start = join(streets, s, false),
+      finish = join(streets, s, true)
+    const emit = (points: StripPoint[]) => {
+      const first = positions.length / 3
+      for (const { x, z, across, along, lift, margin } of points) {
         const i = positions.length / 3
-        junction.push(near ? Math.min(4, streets.clearance(x, z, s)) : 4)
-        positions.push(x, y, z)
-        lanes.push(offset, t, width, type)
-        if (j && a) indices.push(i - across.length - 1, i - 1, i, i - across.length - 1, i, i - across.length)
+        positions.push(x, ground(x, z) + lift, z)
+        lanes.push(across, along, width, type)
+        junction.push(margin)
+        if (i >= first + 2) indices.push(first, i - 1, i)
       }
+    }
+    function point(t: number, offset: number): StripPoint {
+      const a = Math.max(0, 1 - t / Math.min(Math.max(8, Math.abs(start.slope) * 15), s.length * 0.5))
+      const b = Math.max(
+        0,
+        1 - (s.length - t) / Math.min(Math.max(8, Math.abs(finish.slope) * 15), s.length * 0.5),
+      )
+      const half = width + (start.half - width) * a + (finish.half - width) * b
+      const pavement = s.bus ? extra : extra + (start.extra - extra) * a + (finish.extra - extra) * b
+      const lateral = Math.sign(offset) * (half + (Math.abs(offset) > width ? pavement : 0))
+      const run = t + lateral * (start.slope * a + finish.slope * b)
+      const p = along(s, run, lateral)
+      const margin = Math.min(t - start.margin, s.length - t - finish.margin)
+      const walk = Math.abs(offset) > width
+      return {
+        ...p,
+        across: offset,
+        along: t,
+        lift: walk ? 0.045 : 0.125,
+        margin: near ? Math.min(4, margin, streets.clearance(p.x, p.z, s)) : Math.min(12, margin),
+      }
+    }
+    const count = Math.max(1, Math.ceil(s.length / (near ? 4 : 18)))
+    let row = across.map((offset) => point(0, offset))
+    for (let j = 1; j <= count; j++) {
+      const next = across.map((offset) => point((s.length * j) / count, offset))
+      for (let i = 1; i < across.length; i++) drape([row[i - 1], row[i], next[i], next[i - 1]], emit)
+      row = next
+    }
+    // Cover the wedge between sharply angled streets without extending
+    // either sidewalk across the other carriageway.
+    for (const t of [start.cap ? 0 : -1, finish.cap ? s.length : -1]) {
+      if (t < 0) continue
+      const center = along(s, t)
+      const circle = []
+      for (let i = 0; i < 12; i++) {
+        const a = (i * Math.PI) / 6
+        circle.push({
+          x: center.x + width * Math.cos(a),
+          z: center.z + width * Math.sin(a),
+          across: 0,
+          along: 0,
+          lift: 0.115,
+          margin: -1,
+        })
+      }
+      drape(circle, emit)
     }
   }
   const geometry = new THREE.BufferGeometry()
@@ -149,13 +231,21 @@ function lampPoints(streets: Street[], ground: Ground, network: Streets) {
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     uniforms: { night: { value: 0 } },
-    vertexShader: `void main(){
+    vertexShader: `
+      #include <common>
+      #include <logdepthbuf_pars_vertex>
+   void main(){
      vec4 view=modelViewMatrix*vec4(position,1.);
      gl_PointSize=clamp(2800./max(-view.z,1.),3.,70.);
      gl_Position=projectionMatrix*view;
+      #include <logdepthbuf_vertex>
    }`,
-    fragmentShader: `uniform float night;
+    fragmentShader: `
+      #include <logdepthbuf_pars_fragment>
+   uniform float night;
    void main(){
+      #include <logdepthbuf_fragment>
+
      float r=length(gl_PointCoord-.5);
      gl_FragColor=vec4(1.,.74,.36,night*(.48*exp(-7.*r)+exp(-22.*r)));
    }`,

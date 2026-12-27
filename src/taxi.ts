@@ -381,14 +381,20 @@ function contactShadow() {
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -2,
     vertexShader: `
+      #include <common>
+      #include <logdepthbuf_pars_vertex>
       varying vec2 coords;
       void main(){
         coords=position.xy;
         gl_Position=projectionMatrix * modelViewMatrix * vec4(position,1.);
+      #include <logdepthbuf_vertex>
       }`,
     fragmentShader: `
+      #include <logdepthbuf_pars_fragment>
       varying vec2 coords;
       void main(){
+      #include <logdepthbuf_fragment>
+
         vec2 p=abs(coords);
         float d=length(max(p-vec2(.55,1.54),0.));
         float shadow=1.-smoothstep(.16,.86,d);
@@ -411,6 +417,8 @@ function glow(cabin: THREE.Group, z: number, color: number) {
     blending: THREE.AdditiveBlending,
     uniforms: { intensity, direction: { value: Math.sign(z) }, color: { value: new THREE.Color(color) } },
     vertexShader: `
+      #include <common>
+      #include <logdepthbuf_pars_vertex>
       varying vec2 coords;
       uniform float direction;
       varying float visible;
@@ -420,13 +428,17 @@ function glow(cabin: THREE.Group, z: number, color: number) {
         visible=smoothstep(.0,.54,dot(normalize(-center.xyz),modelViewMatrix[2].xyz)*direction);
         center.xy+=coords*vec2(1.35,1.);
         gl_Position=projectionMatrix*center;
+      #include <logdepthbuf_vertex>
       }`,
     fragmentShader: `
+      #include <logdepthbuf_pars_fragment>
       varying vec2 coords;
       uniform float intensity;
       varying float visible;
       uniform vec3 color;
       void main(){
+      #include <logdepthbuf_fragment>
+
         float fade=max(0.,1.-length(coords)*2.);
         gl_FragColor=vec4(color,visible*intensity*pow(fade,3.2));
       }`,

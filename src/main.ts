@@ -49,7 +49,8 @@ async function main() {
   function enter(message = '') {
     clearInput()
     view = 0
-    world.look.pitch = world.look.yaw = 0
+    world.look.yaw = 0
+    world.look.pitch = player?.mode === 'walk' && player.destination?.id === 'usaquen' ? 0.22 : 0
     clock.toggle(false)
     close()
     setMode(player?.mode ?? 'fly')

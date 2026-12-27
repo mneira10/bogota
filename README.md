@@ -54,9 +54,10 @@ Open the map with **M** or tap the minimap. Choose **North** to fly toward North
 
 - `src/geography.ts` defines the shared coordinate system, landmarks and terrain sampler. One unit is one metre. X points east, Z south and Y up, with a horizontal origin at 4.63° N, 74.1° W.
 - `src/city.ts`, `src/terrain.ts`, `src/landmarks.ts` and `src/sky.ts` render the world. The building and tree batches are culled by distance and view.
-- `src/blocks.ts` and `src/blocks.worker.ts` extrude cadastral footprints, triangulate roofs with courtyard openings and add nearby architectural details. The full skyline is available to the flight controller at startup. Street meshes stream by neighborhood, with simpler buildings covering distant areas and network failures.
+- `src/blocks.ts` and `src/blocks.worker.ts` extrude cadastral footprints and build roofs with courtyard openings or sloping tiles. Foundations extend to the lowest point under the lot. The full skyline is available to the flight controller at startup. Street meshes stream by neighborhood, with simpler buildings covering distant areas and network failures.
+- `src/shadows.ts` caches a sunlit depth map for nearby buildings, trees, roads and terrain. The flight view covers a larger area than the street view. Custom shaders share Three.js logarithmic depth with the terrain.
 - `src/flight.ts`, `src/runway.ts` and `src/airport.ts` handle the aircraft, runway geometry and assisted approaches.
-- `src/streets.ts` indexes roads and junctions. `src/roads.ts` renders nearby streets, sidewalks and lamps. `src/traffic.ts` moves cars and buses along connected segments.
+- `src/streets.ts` clips roads against landmark plots and indexes the remaining segments. `src/roads.ts` joins adjacent curbs and `src/drape.ts` splits the pavement along the terrain triangles. `src/traffic.ts` moves cars and buses along connected segments.
 - `src/explore.ts` handles driving, parking and walking. The taxi uses lane alignment and following assistance. Buildings and trees have approximate collision bounds. Traffic is decorative at crossings. Bridges and tunnels share a single terrain surface.
 - `src/scene.ts` assembles the renderer and camera. `src/main.ts` connects input, simulation and audio. `src/hud.ts` draws navigation and instruments.
 - `tests/` exercises motion, loop recovery, clearance, boundary turns, landmark starts and the data files.
@@ -78,6 +79,8 @@ The terrain script fetches Mapzen tiles. The buildings script extracts floor cou
 The shapes, heights and terrain are approximate. The façade materials, rooftop fittings, balconies and lighting are artistic interpretations. The downtown models use the [196 m height for Torre Colpatria](https://visitbogota.co/es/que-hacer-en-bogota/cultura/torre-colpatria) and the [216 m and 167 m heights for BD Bacatá](https://www.skyscrapercenter.com/complex/637). This is a game, unsuitable for real navigation.
 
 ## Credits
+
+The Santa Bárbara model in `src/usaquen.ts` uses [a view across the square](https://www.civitatis.com/es/bogota/visita-guiada-usaquen/) and [a photograph of the church entrance](https://www.besabine.com/en/things-to-do-in-bogota-go-off-the-beaten-path-and-visit-usaquen/) as visual references. The game includes original geometry and procedural materials.
 
 Source code is released under the [MIT license](LICENSE). Separate terms apply to the geographic data. See [data credits](public/credits.html) for transformations and licenses.
 
