@@ -1,3 +1,4 @@
+import { districtTextures } from './district.ts'
 import { createStreetShadows } from './shadows.ts'
 import * as THREE from 'three'
 import { createAirport } from './airport.ts'
@@ -43,7 +44,8 @@ export async function loadWorld(canvas: HTMLCanvasElement) {
   const camera = new THREE.PerspectiveCamera(52, 1, 0.65, 32000)
   const sky = createSky(scene)
   const shade = createStreetShadows(renderer, scene)
-  scene.add(makeTerrain(ground, texture))
+  const district = districtTextures()
+  scene.add(makeTerrain(ground, texture, district.uniforms))
   const city = createCity(
     scene,
     ground,
@@ -52,6 +54,7 @@ export async function loadWorld(canvas: HTMLCanvasElement) {
     (x, z) => (clearRunway(x, z, 15) ? -100 : streets.clearance(x, z)),
     skyline,
     worker,
+    district.uniforms,
   )
   const airport = createAirport(scene, ground)
   const roads = createRoads(scene, streets, ground)
@@ -118,12 +121,14 @@ export async function loadWorld(canvas: HTMLCanvasElement) {
     const car = p.parked ?? p
     const right = Math.cos(car.heading),
       front = Math.sin(car.heading)
-    const floor = ground(car.x, car.z)
+    const deck = car.deck ?? 0
+    const carSurface = (x: number, z: number) => ground(x, z) + (deck ? streets.deckAt(x, z, deck) : 0)
+    const floor = ground(car.x, car.z) + deck
     const pitch = Math.atan(
-      (ground(car.x + front, car.z - right) - ground(car.x - front, car.z + right)) * 0.5,
+      (carSurface(car.x + front, car.z - right) - carSurface(car.x - front, car.z + right)) * 0.5,
     )
     const roll = Math.atan(
-      (ground(car.x + right, car.z + front) - ground(car.x - right, car.z - front)) * 0.5,
+      (carSurface(car.x + right, car.z + front) - carSurface(car.x - right, car.z - front)) * 0.5,
     )
     taxi.model.position.set(car.x, floor + 0.145, car.z)
     taxi.model.rotation.set(pitch, -car.heading, roll, 'YXZ')
@@ -153,7 +158,10 @@ export async function loadWorld(canvas: HTMLCanvasElement) {
     let distance = arm
     // Bring the camera in before the line of sight passes through a wall.
     for (let k = 2; k < arm; k += 0.52)
-      if (city.blocked(p.x + dx * k, p.z + dz * k, 0.3)) {
+      if (
+        city.blocked(p.x + dx * k, p.z + dz * k, 0.3) ||
+        (!p.deck && k * Math.sin(depression) > 2.8 && streets.deckAt(p.x + dx * k, p.z + dz * k, 6.4) > 5.8)
+      ) {
         distance = Math.max(2.2, k - 0.55)
         break
       }
@@ -196,6 +204,7 @@ export async function loadWorld(canvas: HTMLCanvasElement) {
     }
     const local = !!player || !!flight.runwayMode
     airport.update(lighting.night, player ? undefined : flight, lighting.sunDirection)
+    district.update(x, z)
     city.update(x, z, lighting, local)
     roads(
       x,
@@ -205,7 +214,7 @@ export async function loadWorld(canvas: HTMLCanvasElement) {
       lighting.sunColor,
       player?.mode === 'drive' ? player.heading : undefined,
     )
-    traffic.update(x, z, local, dt, player?.parked)
+    traffic.update(x, z, local, dt, player?.parked, player?.deck)
     // Adapt the drawing buffer on high-DPI devices while preserving crisp DOM instruments.
     if (!ready && dt > 0 && pixelRatio > 0.8) {
       timeSampled += dt

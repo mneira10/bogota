@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { makeElevation, sites } from '../src/geography.ts'
 import { roadMesh } from '../src/roads.ts'
-import { Streets, streetIntervals } from '../src/streets.ts'
+import { along, deckHeight, Streets, streetIntervals } from '../src/streets.ts'
 
 const read = (name) => readFileSync('public/world/' + name + '.bin').buffer
 const streets = new Streets(read('streets'))
@@ -42,8 +42,9 @@ test('a street crossing a landmark keeps both approaches, including a reversed s
   }
 })
 
-test('every surface triangle in hillside streets is above and close to the terrain in both views', () => {
+test('every surface triangle in at-grade hillside streets is above and close to the terrain in both views', () => {
   const steep = streets.edges
+    .filter((s) => !s.bridge && !s.ramp)
     .filter((s) => Math.abs(ground(s.x, s.z) - ground(s.x + s.dx * s.length, s.z + s.dz * s.length)) > 9)
     .slice(0, 128)
   assert.equal(steep.length, 128)
@@ -79,4 +80,35 @@ test('both kerbs meet at the same coordinates on a bend between separate render 
   const edge = ends(a, 40)
   assert.equal(edge.size, 2)
   assert.deepEqual(edge, ends(b, 0))
+})
+
+test('bridge deck and ramp heights agree at every connected end in the street network', () => {
+  const bridges = streets.edges.filter((s) => s.bridge)
+  assert.ok(bridges.length > 1000)
+  for (const s of streets.edges) {
+    if (!s.ramp && !s.bridge) continue
+    for (const t of [0, s.length]) {
+      const p = along(s, t)
+      for (const adjacent of streets.nearby(p.x, p.z, 0.01)) {
+        if (adjacent === s) continue
+        for (const u of [0, adjacent.length]) {
+          const q = along(adjacent, u)
+          if (Math.hypot(q.x - p.x, q.z - p.z) < 0.01)
+            assert.ok(Math.abs(deckHeight(s, t) - deckHeight(adjacent, u)) < 0.001)
+        }
+      }
+    }
+  }
+  const road = bridges.find((s) => s.name === 'Avenida Calle 116' && s.length > 60)
+  for (const near of [true, false]) {
+    const mesh = roadMesh([road], ground, near, streets)
+    const p = mesh.geometry.attributes.position
+    assert.ok(mesh.children.length)
+    for (let i = 0; i < p.count; i++) {
+      const lift = p.getY(i) - ground(p.getX(i), p.getZ(i))
+      assert.ok(lift > 6.43 && lift < 6.54)
+    }
+    mesh.geometry.dispose()
+    for (const child of mesh.children) child.geometry.dispose()
+  }
 })

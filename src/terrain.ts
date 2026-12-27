@@ -1,3 +1,4 @@
+import { aerialShader } from './district.ts'
 import { streetShade, streetLight } from './shadows.ts'
 import * as THREE from 'three'
 import { type Ground, mapRadius, cellSize, gridSize } from './geography.ts'
@@ -33,16 +34,21 @@ const groundColor = `
     vec3 lawn = vec3(.146,.282,.083)*(1.+shade+grain.r*.4+grain.b*.54);
     land = mix(land, mix(paving,lawn,green),closeUp*(1.-water));
   }
+  land = districtPhoto(land, terrainPoint.xz, .82*smoothstep(38.,185.,distanceToEye));
   diffuseColor.rgb = max(land,vec3(.0))*(1.-streetShadow(terrainPoint,vec3(0.,1.,0.))*vec3(.52,.48,.38));
 `
 
-export function makeTerrain(ground: Ground, texture: THREE.Texture) {
+export function makeTerrain(
+  ground: Ground,
+  texture: THREE.Texture,
+  district: Record<string, THREE.IUniform>,
+) {
   texture.colorSpace = THREE.SRGBColorSpace
   texture.anisotropy = 4
   const half = ((gridSize - 1) / 2) * cellSize
   const material = new THREE.MeshLambertMaterial({ map: texture, vertexColors: true })
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, streetLight)
+    Object.assign(shader.uniforms, streetLight, district)
     shader.vertexShader =
       'varying vec3 terrainPoint;\n' +
       shader.vertexShader.replace(
@@ -51,6 +57,7 @@ export function makeTerrain(ground: Ground, texture: THREE.Texture) {
       )
     shader.uniforms.terrainNoise = { value: landscapeNoise() }
     shader.fragmentShader =
+      aerialShader +
       streetShade +
       'varying vec3 terrainPoint;\nuniform sampler2D terrainNoise;\n' +
       shader.fragmentShader.replace('#include <map_fragment>', groundColor)

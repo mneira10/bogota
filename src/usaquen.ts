@@ -1,3 +1,4 @@
+import { planeTree } from './parkTrees.ts'
 import { arch, cross, gable, type Point, type Site, tau } from './site.ts'
 
 const lime = 0xf5f2e8,
@@ -150,7 +151,7 @@ function church(s: Site) {
   }
 }
 
-function bench(s: Site, x: number, z: number, side: number) {
+export function bench(s: Site, x: number, z: number, side: number) {
   for (const dx of [-0.86, 0.86]) {
     for (const dz of [-0.21, 0.21]) s.box(x + dx, 0.24, z + dz, 0.065, 0.53, 0.074, iron)
     s.box(x + dx, 0.73, z + side * 0.25, 0.063, 0.59, 0.07, iron)
@@ -159,29 +160,7 @@ function bench(s: Site, x: number, z: number, side: number) {
   for (let k = 0; k < 3; k++) s.box(x, 0.86 + k * 0.16, z + side * 0.26, 2.18, 0.135, 0.08, wood)
 }
 
-function planeTree(s: Site, x: number, z: number, h: number) {
-  const r = h * 0.27
-  s.round(x, 0.31, z, 0.42, 0.22, h * 0.61, 0x604c3b, 9)
-  for (let i = 0; i < 8; i++) {
-    const angle = i * 2.4 + x,
-      a = h * (0.43 + i * 0.043)
-    const u = Math.cos(angle),
-      v = -Math.sin(angle)
-    s.box(x + u * r * 0.33, a - 0.11, z + v * r * 0.33, r * 0.96, 0.25, 0.26, 0x63533f, angle, 0.66)
-    s.cluster(
-      x + u * r * 0.7,
-      a + r * 0.42,
-      z + v * r * 0.7,
-      r * 0.79,
-      r * 0.89,
-      r * 0.75,
-      [0x40703b, 0x587947, 0x648443, 0x496e38][i % 4],
-    )
-  }
-  s.cluster(x, h * 0.91, z, r * 0.86, r * 0.75, r * 0.81, 0x799450)
-}
-
-function lamppost(s: Site, x: number, z: number) {
+export function lamppost(s: Site, x: number, z: number) {
   s.round(x, 0.21, z, 0.19, 0.14, 0.64, iron)
   s.round(x, 0.82, z, 0.087, 0.057, 3.96, iron, 8)
   s.box(x, 4.18, z, 1.62, 0.074, 0.08, iron)
@@ -202,6 +181,7 @@ export function usaquen(s: Site) {
     const x = side < 0 ? -20 : 9,
       w = side < 0 ? 18 : 23
     for (const z of [-16.85, 14.85]) {
+      if (z > 0 && side < 0) continue
       s.box(x, 0.215, z, w, 0.135, 23.8, 0xc3ae91)
       s.box(x, 0.34, z, w - 0.44, 0.063, 23.36, 0x729458)
       for (const u of [-1, 1]) {
@@ -224,4 +204,43 @@ export function usaquen(s: Site) {
     for (const z of [-22, -9, 9, 22]) planeTree(s, 26 + side * 2.6, z, 11.4 + 0.082 * z)
   }
   for (const x of [-25, 10, 25]) lamppost(s, x, -30)
+  // West court, open along the path to the parish entrance.
+  s.box(-19.8, 0.215, 14.9, 18.8, 0.085, 24.8, 0x867c73)
+  const line = 0xd7d0bc
+  for (const side of [-1, 1]) {
+    s.box(-19.8 + side * 7.5, 0.3, 14.9, 0.094, 0.018, 22, line)
+    s.box(-19.8, 0.3, 14.9 + side * 11, 15, 0.018, 0.094, line)
+    const z = 14.9 + side * 11.45
+    s.round(-19.8, 0.29, z, 0.083, 0.075, 3.19, iron)
+    s.box(-19.8, 2.81, z - side * 0.22, 1.7, 1.02, 0.075, ivory)
+    s.box(-19.8, 3, z - side * 0.56, 0.46, 0.06, 0.46, 0x95311a)
+    for (const k of [-1, 1]) s.box(-19.8 + k * 2.05, 0.3, z - side * 2.72, 0.09, 0.018, 4.55, line)
+    s.box(-19.8, 0.3, z - side * 5, 4.18, 0.018, 0.092, line)
+  }
+  s.box(-19.8, 0.3, 14.9, 15, 0.017, 0.086, line)
+  for (let j = 0; j < 32; j++) {
+    const a = (tau * j) / 32
+    s.box(-19.8 + 1.85 * Math.sin(a), 0.301, 14.9 + 1.85 * Math.cos(a), 0.38, 0.017, 0.091, line, a)
+  }
+  // Flower beds around the grass plots.
+  for (const [x, z] of [
+    [-20, -5.6],
+    [9, -5.6],
+    [9, 3.85],
+  ]) {
+    for (let i = 0; i < 22; i++) {
+      const u = x + i * 0.54 - 5.7
+      s.cluster(u, 0.59, z, 0.41, 0.32, 0.51, i % 3 ? 0x385535 : 0x556d34)
+      for (let k = 0; k < 3; k++)
+        s.oval(
+          u + Math.sin(4 * i + k) * 0.18,
+          0.91 + 0.06 * Math.cos(i * k),
+          z + 0.19 * k - 0.2,
+          0.086,
+          0.069,
+          0.078,
+          i % 4 ? 0xc54750 : 0xf1bf69,
+        )
+    }
+  }
 }

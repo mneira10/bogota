@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { along, type Street, type Streets } from './streets.ts'
+import { along, deckHeight, type Street, type Streets } from './streets.ts'
 import type { Ground } from './geography.ts'
 import { Site, type Point } from './site.ts'
 import { approach, clamp } from './flight.ts'
@@ -218,8 +218,8 @@ export class Traffic {
   }
 
   // Match the speed of traffic directly ahead. Crossing lanes are kept
-  // independent because the street extract flattens bridges and underpasses.
-  safeSpeed(x: number, z: number, heading: number) {
+  // independent at intersections and overpasses.
+  safeSpeed(x: number, z: number, heading: number, deck = 0) {
     const dx = Math.sin(heading),
       dz = -Math.cos(heading)
     let limit = Infinity
@@ -228,6 +228,7 @@ export class Traffic {
         w = v.z - z
       const ahead = u * dx + w * dz
       if (
+        Math.abs(deckHeight(v.road, v.d) - deck) > 3 ||
         ahead <= 0 ||
         ahead > 50 ||
         Math.abs(u * dz - w * dx) > 1.88 ||
@@ -246,7 +247,8 @@ export class Traffic {
     z: number,
     local: boolean,
     dt: number,
-    parked?: { x: number; z: number },
+    parked?: { x: number; z: number; deck?: number },
+    deck = 0,
   ) {
     this.refill -= dt
     if (local !== this.streetLevel || Math.hypot(x - this.lastX, z - this.lastZ) > 130 || this.refill <= 0) {
@@ -275,8 +277,9 @@ export class Traffic {
       }
       const gap = v.type === bus ? 10 : 3
       if (local) {
-        brake(x, z, gap + 2)
-        if (parked) brake(parked.x, parked.z, gap + 2)
+        const elevation = deckHeight(v.road, v.d)
+        if (Math.abs(deck - elevation) < 3) brake(x, z, gap + 2)
+        if (parked && Math.abs((parked.deck ?? 0) - elevation) < 3) brake(parked.x, parked.z, gap + 2)
       }
       for (let i = -1; i <= 1; i++)
         for (let j = -1; j <= 1; j++) {
@@ -286,6 +289,7 @@ export class Traffic {
               if (
                 v !== other &&
                 (other.type === bus) === (v.type === bus) &&
+                Math.abs(deckHeight(other.road, other.d) - deckHeight(v.road, v.d)) < 3 &&
                 Math.cos(other.heading - v.heading) > 0.65
               )
                 brake(other.x, other.z, gap + (other.type === bus ? 9 : 2.3))
@@ -321,15 +325,29 @@ export function createTraffic(scene: THREE.Scene, streets: Streets, ground: Grou
   })
   const matrix = new THREE.Matrix4(),
     euler = new THREE.Euler(0, 0, 0, 'YXZ')
-  function update(x: number, z: number, local: boolean, dt: number, parked?: { x: number; z: number }) {
-    traffic.step(streets, x, z, local, dt, parked)
+  function update(
+    x: number,
+    z: number,
+    local: boolean,
+    dt: number,
+    parked?: { x: number; z: number; deck?: number },
+    deck = 0,
+  ) {
+    traffic.step(streets, x, z, local, dt, parked, deck)
     for (const b of batches) b.count = 0
     for (const v of traffic.vehicles) {
       const batch = batches[v.type]
       const fx = Math.sin(v.heading),
         fz = -Math.cos(v.heading)
-      const h = ground(v.x, v.z)
-      const pitch = clamp((ground(v.x + fx * 2, v.z + fz * 2) - h) * 0.5, -0.45, 0.45)
+      const h = ground(v.x, v.z) + deckHeight(v.road, v.d)
+      const pitch = clamp(
+        (ground(v.x + fx * 2, v.z + fz * 2) +
+          deckHeight(v.road, clamp(v.d + v.dir * 2, 0, v.road.length)) -
+          h) *
+          0.5,
+        -0.45,
+        0.45,
+      )
       matrix.makeRotationFromEuler(euler.set(pitch, -v.heading, 0))
       matrix.setPosition(v.x, h + 0.14, v.z)
       batch.setMatrixAt(batch.count++, matrix)

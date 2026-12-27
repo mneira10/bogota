@@ -1,3 +1,4 @@
+import { parkLeaves } from './parkTrees.ts'
 import { casterLayer } from './shadows.ts'
 import * as THREE from 'three'
 import { type Ground, type Site, sites, footprintOf, foundation } from './geography.ts'
@@ -208,8 +209,9 @@ export function createCity(
   streetClearance: Clearance = () => Infinity,
   skyline?: ArrayBuffer,
   worker?: Worker,
+  district?: Record<string, THREE.IUniform>,
 ) {
-  const appearance = materials()
+  const appearance = materials(district)
   const batches: Batch[] = []
   const obstacles = new Map<number, number>()
   function mark(x: number, z: number, y: number, r: number) {
@@ -325,7 +327,19 @@ export function createCity(
     mesh.layers.enable(casterLayer)
     const { sample, heights, width, depth } = landmarkSurface(site, mesh.geometry)
     const church = ['usaquen', 'monserrate', 'guadalupe', 'bolivar', 'lourdes', 'templo'].includes(site.id)
-    mesh.material = appearance.landmark(heights, width, depth, church, site.id === 'colpatria')
+    mesh.material = appearance.landmark(
+      heights,
+      width,
+      depth,
+      church,
+      site.id === 'colpatria',
+      site.id === 'parque93' || site.id === 'usaquen',
+    )
+    const crown = g.userData.sprays ? parkLeaves(g.userData.sprays) : undefined
+    if (crown) {
+      g.add(crown.model)
+      delete g.userData.sprays
+    }
     const y = ground(site.x, site.z)
     g.position.set(site.x, y, site.z)
     g.rotation.y = site.rotation
@@ -337,7 +351,7 @@ export function createCity(
           z = site.z + dz * 24
         if (distance(x, z) <= 18) mark(x, z, y + site.height * site.scale, 0)
       }
-    return { site, radius, sample }
+    return { site, radius, sample, crown }
   })
   function landmarkAt(x: number, z: number, padding = 0) {
     return landmarks.find(
@@ -370,6 +384,7 @@ export function createCity(
       districts?.update(x, z, streetLevel)
       if (lighting) {
         appearance.update(lighting)
+        for (const landmark of landmarks) landmark.crown?.update(lighting)
       }
       for (const batch of batches) {
         const dx = Math.abs(x - batch.x),

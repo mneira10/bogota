@@ -14,6 +14,18 @@ export type Street = {
   name: string
   oneWay: boolean
   bus: boolean
+  bridge?: boolean
+  // Network distance from each end to a mapped span.
+  ramp?: [number, number]
+}
+
+const approachLength = 76
+export function deckHeight(s: Street, t: number) {
+  if (s.bridge) return 6.4
+  if (!s.ramp) return 0
+  const distance = Math.min(s.ramp[0] + t, s.ramp[1] + s.length - t)
+  const a = clamp(1 - distance / approachLength, 0, 1)
+  return 6.4 * a * a * (3 - 2 * a)
 }
 
 export function project(street: Street, x: number, z: number) {
@@ -111,6 +123,7 @@ export class Streets {
           half: (positions[i + 5] & 255) * 0.5,
           oneWay: !!(flags & 1),
           bus: !!(flags & 2),
+          bridge: !!(flags & 4),
           name: names[positions[i + 4]],
         }
         this.edges.push(street)
@@ -124,6 +137,53 @@ export class Streets {
         }
       }
     }
+    this.connectRamps()
+  }
+
+  private connectRamps() {
+    // Follow only connected endpoints. An unrelated road crossing below
+    // the middle of a span must keep its original elevation.
+    const queue: { x: number; z: number; distance: number }[] = []
+    for (const s of this.edges)
+      if (s.bridge) {
+        for (const t of [0, s.length]) queue.push({ ...along(s, t), distance: 0 })
+      }
+    for (let i = 0; i < queue.length; i++) {
+      const { x, z, distance } = queue[i]
+      for (const s of this.nearby(x, z, 0.01)) {
+        if (s.bridge) continue
+        const t = project(s, x, z)
+        if (t > 0.01 && t < s.length - 0.01) continue
+        const k = t < 0.01 ? 0 : 1
+        const ramp = (s.ramp ??= [Infinity, Infinity])
+        if (ramp[k] <= distance) continue
+        ramp[k] = distance
+        if (distance + s.length < approachLength)
+          queue.push({ ...along(s, k ? 0 : s.length), distance: distance + s.length })
+      }
+    }
+  }
+
+  // Keep the current level through overpasses. Drivers and walkers can
+  // enter a ramp at its foot, but cannot snap up from the road below.
+  deckAt(x: number, z: number, previous: number, margin = 0) {
+    let best = Infinity,
+      lift = 0
+    for (const s of this.nearby(x, z, 11)) {
+      if (!s.bridge && !s.ramp) continue
+      const gap = distanceTo(s, x, z) - s.half
+      if (gap > (s.bus ? 0.15 : s.half < 4 ? 1.65 : 2.25) - margin) continue
+      const h = deckHeight(s, project(s, x, z))
+      const delta = Math.abs(h - previous)
+      // Don't linger on the endpoint of the preceding segment when
+      // the player has moved onto the next section of a ramp.
+      const t = (x - s.x) * s.dx + (z - s.z) * s.dz
+      const score = delta + (gap + s.half) * 0.25 + Math.max(0, -t, t - s.length)
+      if (delta > 0.58 || score >= best) continue
+      best = score
+      lift = h
+    }
+    return lift
   }
 
   clearance(x: number, z: number, except?: Street) {
@@ -137,6 +197,8 @@ export class Streets {
         if (list)
           for (const s of list) {
             if (s === except) continue
+            // Keep the paint continuous on roads passing under a deck.
+            if (except && s.bridge && !except.bridge && !except.ramp) continue
             // Contiguous fragments of the current lane share paint at their seam.
             if (except && Math.abs(s.dx * except.dx + s.dz * except.dz) > 0.94 && s.name === except.name)
               continue
@@ -157,10 +219,11 @@ export class Streets {
     return found
   }
 
-  nearest(x: number, z: number, range = 38) {
+  nearest(x: number, z: number, range = 38, deck?: number) {
     let best = Infinity,
       street: Street | undefined
     for (const s of this.nearby(x, z, range)) {
+      if (deck !== undefined && Math.abs(deckHeight(s, project(s, x, z)) - deck) > 1) continue
       const distance = distanceTo(s, x, z)
       if (distance < best) {
         best = distance

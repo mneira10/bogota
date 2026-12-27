@@ -143,3 +143,25 @@ test('the taxi slows for traffic ahead and can pass in the next lane', () => {
   assert.equal(traffic.safeSpeed(x, z, lead.heading), lead.speed)
   assert.equal(traffic.safeSpeed(x + c * 3.5, z + s * 3.5, lead.heading), Infinity)
 })
+
+test('the taxi climbs Calle 116 smoothly, parks on the bridge, and can drive beneath on Carrera 9', () => {
+  const flat = { streets, ground: () => 0, surface: () => 0, blocked: () => false }
+  for (const [name, x, z, heading, lift] of [
+    ['Avenida Calle 116', 7426.12, -7031.13, Math.atan2(-29, 10), 6.4],
+    ['Avenida Carrera 9', 7284, -7160.5, Math.atan2(-51, -106), 0],
+  ]) {
+    const p = Object.assign(new Explorer(), { x, z, heading })
+    for (let i = 0; i < 480; i++) {
+      const deck = p.deck
+      p.step(1 / 60, { turn: 0, power: 0, climb: 1 }, flat)
+      assert.ok(Math.abs(p.deck - deck) < 0.08, 'abrupt change of level')
+      assert.equal(p.streetName, name)
+    }
+    assert.ok(p.distance > 120)
+    assert.equal(p.deck, lift)
+    p.switchMode(flat)
+    assert.equal(p.deck, lift)
+    p.switchMode(flat)
+    assert.equal(p.deck, lift)
+  }
+})

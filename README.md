@@ -44,6 +44,14 @@ The minimap highlights your street in gold and labels nearby roads. In flight it
 
 Use the clock to preview any time, including sunset and night. Selecting a time freezes the clock. Enable the cycle to advance one day every 12 minutes of simulation time.
 
+## Northern neighborhoods and bridges
+
+Select **Walk**, open the map and choose **North**. Plaza de Usaquén opens on the path facing Santa Bárbara. The western court and restaurant awnings are behind you. Parque de la 93 opens on the west terrace facing the lawn, palms and play area. Switch to **Fly** and choose either site to see the roofs from above.
+
+The simulator loads a 640 m square of aerial photography near each park. Building use comes from district records for each lot. The positions of individual entrances, storefronts, materials and signs are interpretations. If the photos are unavailable the original procedural surfaces remain visible.
+
+Avenida Calle 116 crosses over Avenida Carrera 9 southwest of Plaza de Usaquén. The road network uses mapped bridge tags with estimated decks 6.4 m above the terrain and smooth approach ramps extending up to 76 m along connecting streets. Pier locations are decorative. Tunnels and stacked interchanges are simplified.
+
 ## Flight and runway practice
 
 Select **El Dorado** or **Fly** for a runway start. Hold the up arrow or + for throttle and lift the nose with W or the stick at 94 km/h. The assisted landing starts on final for 14R. Leave the controls neutral to follow it to touchdown, then hold the down arrow or − to brake. Pull up or add full power on approach to go around. Both ends of both runways also accept a low, aligned approach from free flight at half throttle or less.
@@ -60,9 +68,10 @@ Open the map with **M** or tap the minimap. Choose **North** to fly toward North
 - `src/shadows.ts` caches a sunlit depth map for nearby buildings, trees, roads and terrain. The flight view covers a larger area than the street view. Custom shaders share Three.js logarithmic depth with the terrain.
 - `src/flight.ts`, `src/runway.ts` and `src/airport.ts` handle the aircraft, runway geometry and assisted approaches.
 - `src/streets.ts` clips roads against landmark plots and indexes the remaining segments. `src/roads.ts` joins adjacent curbs and `src/drape.ts` splits the pavement along the terrain triangles. `src/traffic.ts` moves cars and buses along connected segments.
-- `src/explore.ts` handles driving, parking and walking. The taxi uses lane alignment and following assistance. Buildings and trees have approximate collision bounds. Traffic is decorative at crossings. Bridges and tunnels share a single terrain surface.
+- `src/explore.ts` handles driving, parking and walking. The taxi uses lane alignment and following assistance. Buildings and trees have approximate collision bounds. Traffic is decorative at crossings. `src/bridges.ts` builds railings, fascia panels and piers from the road strip.
 - `src/scene.ts` assembles the renderer and camera. `src/main.ts` connects input, simulation and audio. `src/hud.ts` draws navigation and instruments. `src/minimap.ts` matches the player to a street and draws the local road network.
 - `tests/` exercises motion, loop recovery, clearance, boundary turns, landmark starts and the data files.
+- `src/district.ts` streams the northern surface textures. `src/lotUse.json` indexes the main use, street-level use and wall exposure by tile and record offset. `src/parkTrees.ts` builds leafy crowns around the landmark trees.
 
 ## Rebuild the city data
 
@@ -75,6 +84,8 @@ python scripts/city.py /path/to/scratch
 python scripts/roads.py /path/to/scratch
 python scripts/volumes.py /path/to/scratch
 ```
+
+After rebuilding the volumes, extract the [November 2026 UAECD Uso table](https://datosabiertos.bogota.gov.co/dataset/5f14e849-322a-4de9-9559-945f7f98fc01/resource/e9f0afaa-6eae-41ac-bde1-1809f600d8fd/download/tuso.dbf.11.26.zip) beside CONST.shp and run `python scripts/districts.py /path/to/scratch`. This refreshes the per-tile lot index and retrieves any missing 2048 × 2048 aerial JPEGs from the 2025 IDECA service. Keep the three Poly Haven textures in `public/world/north`. See [credits](public/credits.html) for sources.
 
 The terrain script fetches Mapzen tiles. The buildings script extracts floor counts and oriented bounds. The city script samples one representative building per grid cell, draws the ground and map, and places trees. The roads script simplifies OSM streets, preserves junctions and encodes road names, approximate widths, directions and busways. The volumes script reads the same cadastral source and the finished street network. Run it from the repository root with Node available. It trims street and landmark clearances, simplifies the outlines to half-metre coordinates and groups parts by floor count. Each 768 m tile retains courtyard holes and separate roof levels. Five-storey and taller parts ship in `skyline.bin`. Nine adjacent low-rise tiles share one gzip-compressed file in `blocks/`.
 

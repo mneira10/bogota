@@ -1,3 +1,4 @@
+import { aerialShader } from './district.ts'
 import { landscapeNoise } from './sky.ts'
 import { streetShade, streetLight } from './shadows.ts'
 import * as THREE from 'three'
@@ -15,12 +16,30 @@ export type CityLight = {
 function shopAtlas() {
   if (typeof document === 'undefined') return null
   const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = 512
+  canvas.width = 512
+  canvas.height = 1024
   const ctx = canvas.getContext('2d')!
   ctx.font = 'bold 40px sans-serif'
   ctx.textAlign = 'center'
   ctx.fillStyle = 'white'
-  const names = ['PANADERÍA', 'CAFÉ', 'MERCADO', 'DROGUERÍA', 'LIBRERÍA', 'BICICLETAS', 'FRUTERÍA', 'FLORES']
+  const names = [
+    'PANADERÍA',
+    'CAFÉ',
+    'MERCADO',
+    'DROGUERÍA',
+    'LIBRERÍA',
+    'BICICLETAS',
+    'FRUTERÍA',
+    'FLORES',
+    'BISTRÓ',
+    'PARRILLA',
+    'PASTA FRESCA',
+    'CAFÉ DE ORIGEN',
+    'TAPAS',
+    'TRATTORIA',
+    'CERVECERÍA',
+    'COCINA ANDINA',
+  ]
   names.forEach((name, i) => ctx.fillText(name, 256, i * 64 + 47))
   return new THREE.CanvasTexture(canvas)
 }
@@ -79,6 +98,10 @@ const common = `
     #define vFogDepth length(cameraPosition-world)
   #endif
   uniform sampler2D grain;
+  uniform bool hasMaterials;
+  uniform sampler2D masonryPhoto;
+  uniform sampler2D plasterPhoto;
+  uniform sampler2D lawnPhoto;
   uniform vec3 sunDirection;
   uniform vec3 sunColor;
   uniform vec3 ambient;
@@ -112,9 +135,10 @@ const vertexProjection = `
   }
 `
 
-export function materials() {
+export function materials(district?: Record<string, THREE.IUniform>) {
   const uniforms = {
     ...streetLight,
+    ...district,
     grain: { value: landscapeNoise() },
     night: { value: 0 },
     sunDirection: { value: new THREE.Vector3(-0.72, 0.95, -0.62).normalize() },
@@ -186,6 +210,7 @@ export function materials() {
       `
       flat varying vec3 size;
       flat varying vec3 style;
+      ${aerialShader}
       uniform sampler2D signs;
 
       // Antialias the repeated grid until each window is smaller than a pixel.
@@ -216,10 +241,11 @@ export function materials() {
             color=mix(vec3(.26,.31,.35),vec3(.59,.64,.67),fract(seed*30.));
             color*=1.-.26*step(.935,fract(p.y*1.24))*(1.-smoothstep(.06,.48,fwidth(p.y)));
           }
+          color=districtPhoto(color,world.xz,.91);
           color*=(.84+.23*texture2D(grain,p*.055).r)*illumination;
-        }else if (style.z>1.5){
+        }else if (style.z==2.){
           color = mix(vec3(.66,.60,.49),tint,.27)*illumination*(.89+.11*side.y);
-        }else if (style.z>.5){
+        }else if (style.z==1.){
           color = mix(vec3(.60,.55,.48),tint,.48) * illumination;
           if(side.y<.5) {
             color *= .64+.36*coord.y;
@@ -255,8 +281,15 @@ export function materials() {
           float height = size.y-5.;
           float y = coord.y*size.y-5.;
           float x = coord.x*size.x;
-          bool office=height>36. && seed>.36;
-          bool shop=seed>.31 && y<3.65 && size.x>4.7;
+          bool surveyed=style.z>=3.;
+          float business=floor(style.z/10.);
+          float useCode=mod(style.z,10.);
+          bool party=useCode==9.;
+          bool doorFace=!surveyed || business>0.;
+          bool office=surveyed?useCode==6.:height>36. && seed>.36;
+          bool dining=business==5.;
+          bool shop=(surveyed ? dining || business==4. : seed>.31) && y<3.65 && size.x>4.7;
+          bool colonial=surveyed && world.x>7000. && height<18.;
           float bays = max(1.,floor(size.x/(shop?7.5:office?2.65:3.8)));
           vec2 grid=vec2(coord.x*bays,y/3.65);
           vec2 cell = floor(grid);
@@ -286,7 +319,25 @@ export function materials() {
               wall*=1.-.35*seam;
             }
           }
-          if(seed<.68 && vFogDepth<145.){
+          if(surveyed && hasMaterials && vFogDepth<240.){
+            float detail=1.-smoothstep(135.,240.,vFogDepth);
+            vec2 point=vec2(x,y)+vec2(seed*13.,0.);
+            vec3 plaster=texture2D(plasterPhoto,point*.32).rgb;
+            if(colonial || office || (seed>.82 && !party)){
+              wall*=mix(vec3(1.),.42+plaster*.94,detail);
+              if(colonial){
+                vec3 plinth=seed<.37?vec3(.044,.103,.074):seed<.75?vec3(.28,.072,.035):vec3(.056,.11,.16);
+                if(y<.73)wall=plinth*(.63+plaster*.75);
+                if(y>height-.32)wall=vec3(.17,.075,.037);
+              }else if(office){
+                float seam=step(.986,fract(point.x*.72));
+                wall*=1.-.38*seam*detail;
+              }
+            }else {
+              vec3 masonry=texture2D(masonryPhoto,point/3.4).rgb;
+              wall=mix(wall, masonry*(.52+1.42*wall)*vec3(1.25,1.08,1.),detail*.94);
+            }
+          }else if(seed<.68 && vFogDepth<145.){
             vec2 brick = vec2(x/.31,y/.125);
             brick.x += mod(floor(brick.y),2.)*.5;
             float mortar = max(step(.955,fract(brick.x)),step(.923,fract(brick.y)));
@@ -319,7 +370,7 @@ export function materials() {
           float edge = max(0.,1.-facing);
           glass += vec3(.07,.12,.16)*edge*edge*(1.-night);
           float lit = smoothstep(.61,.66,room)*night;
-          if(shop) lit=(.21+.58*room)*night;
+          if(shop) lit=dining ? .18+.74*night : (.21+.58*room)*night;
           vec3 interior=mix(vec3(1.,.45,.16),vec3(1.,.88,.62),fract(room*7.));
           glass += lit*interior*(.24+.57*uv.y);
           glass *= .38+.62*recess;
@@ -340,6 +391,11 @@ export function materials() {
               inner+=lit*1.4*(1.-smoothstep(.042,.094,lamp));
             }
             if(depth==back && room>.46 && hit.y<.4)inner*=.37;
+            if(surveyed && shop){
+              float shelf=smoothstep(.43,.46,abs(fract(hit.y*4.)-.5));
+              float goods=hash(floor(hit*vec2(24.,4.)));
+              if(hit.y<.53)glass+=vec3(.14,.096,.068)*goods*(1.-.85*shelf);
+            }
             vec2 curtain=uv+slope*.07;
             if(!office && !shop && room>.28 && abs(curtain.x-.5)>.13+fract(room*11.)*.23){
               inner=.51+.13*cos(curtain.x*103.)*(1.-smoothstep(.012,.042,aa.x));
@@ -355,7 +411,22 @@ export function materials() {
             float clouds=texture2D(grain,ray*.24).r;
             float horizon=smoothstep(.06,.46,reflected.y+.15*clouds);
             vec3 reflection=mix(vec3(.06,.075,.08),vec3(.20,.36,.51)+clouds*.31,horizon);
-            glass=mix(glass,reflection*(.92-.86*night),.12+.39*edge*edge);
+            if(surveyed){
+              if(office) reflection*=mix(vec3(.86,1.,1.19),vec3(1.2,1.05,.88),seed);
+              // Vary reflected skyline, floor slabs and recessed office blinds.
+              float tower=hash(floor(ray*vec2(8.,7.)));
+              float silhouette=1.-smoothstep(.02,.052,reflected.y-.34*tower);
+              reflection=mix(reflection,vec3(.044,.075,.082)+.075*tower,silhouette*.76);
+              if(office && !shop){
+                float blind=step(.53,room)*step(.43+room*.46,hit.y);
+                glass=mix(glass,vec3(.36,.4,.37)*(.85+.12*cos(hit.y*171.))*illumination,blind*.87);
+              }
+              if(dining && shop){
+                vec2 pendant=vec2(fract(hit.x*3.)-.5,hit.y-.7);
+                glass+=vec3(.95,.47,.13)*exp(-dot(pendant,pendant)*98.)*(.4+.55*night);
+              }
+            }
+            glass=mix(glass,reflection*(.92-.86*night),(surveyed && office?.37:.12)+.39*edge*edge);
             float mullion=smoothstep(.006,.011+aa.x,q.x);
             if(shop || room<.33)
               mullion=min(mullion,smoothstep(.003,.008+aa.x,abs(q.x-.24)));
@@ -368,7 +439,7 @@ export function materials() {
           vec3 trim=seed>.53?vec3(.088,.096,.101):vec3(.34,.29,.255);
           trim*=uv.y<.5?1.27:.65;
           color=mix(color,trim*illumination,frame*(1.-farFade));
-          if(y<2.72 && size.x>2.8 && vFogDepth<155. && (shop || cell.x==0.)){
+          if(doorFace && y<2.72 && size.x>2.8 && vFogDepth<155. && (shop || cell.x==0.)){
             // Metal framed entrances, with a recessed door, kick plate and pull.
             float door=uv.x*size.x/bays-(shop?1.5:size.x*.5/bays);
             if(abs(door)<.93){
@@ -378,6 +449,11 @@ export function materials() {
                 color=shop?glass*.77:mix(tint*.35,vec3(.075,.042,.02),.65)*illumination;
                 if(abs(door-.56)<.039 && abs(y-1.24)<.36) color=vec3(.85,.78,.57)*illumination;
               }
+              if(surveyed && (office || useCode==7.) && !shop && abs(door)<.85 && y<2.56){
+                color=glass*.94+vec3(.027,.038,.044)+night*vec3(.25,.16,.07);
+                if(abs(door)<.032 || abs(y-1.94)<.035)color=metal*.54;
+                if(abs(abs(door)-.16)<.026 && abs(y-1.15)<.42)color=vec3(.62,.59,.54)*illumination;
+              }
               if(y<.14)color=vec3(.46,.43,.39)*illumination;
             }
           }
@@ -385,10 +461,15 @@ export function materials() {
             float choice = floor(hash(vec2(cell.x,seed))*8.);
             vec3 sign = choice<2. ? vec3(.46,.075,.035) : choice<4. ? vec3(.024,.19,.15) :
                         choice<6. ? vec3(.04,.12,.26) : vec3(.45,.235,.03);
-            float ink=texture2D(signs,vec2(uv.x,1.-(choice+1.-(y-2.72)/.93)/8.)).a;
+            if(dining) {
+              sign=seed<.5?vec3(.02,.065,.053):vec3(.104,.038,.02);
+              choice+=8.;
+            }
+            float ink=texture2D(signs,vec2(uv.x,1.-(choice+1.-(y-2.72)/.93)/16.)).a;
             color = mix(sign,vec3(1.,.93,.80),ink) * (illumination+.58*night);
             if(y>3.52 || y<2.79) color*=.36;
           }
+          if(party)color=wall*.84;
           if(y<.07) color = wall*.59;
           if(y<3.6)color*=.70+.30*smoothstep(.0,.65,3.6-y);
         }
@@ -433,7 +514,14 @@ export function materials() {
       finish,
   })
 
-  function landmark(heights: Uint8Array, width: number, depth: number, church: boolean, colpatria = false) {
+  function landmark(
+    heights: Uint8Array,
+    width: number,
+    depth: number,
+    church: boolean,
+    colpatria = false,
+    park = false,
+  ) {
     // Reuse the plaza collision raster for contact shade on steps and paving.
     const heightMap = new THREE.DataTexture(heights, width, depth, THREE.RedFormat)
     heightMap.minFilter = heightMap.magFilter = THREE.LinearFilter
@@ -442,6 +530,7 @@ export function materials() {
       fog: true,
       uniforms: {
         ...uniforms,
+        park: { value: park },
         church: { value: church },
         colpatria: { value: colpatria },
         heightMap: { value: heightMap },
@@ -471,6 +560,7 @@ export function materials() {
       varying vec2 localSun;
       uniform sampler2D heightMap;
       uniform vec2 texel;
+      uniform bool park;
       uniform bool church;
       uniform bool colpatria;
 
@@ -516,6 +606,12 @@ export function materials() {
           float textureScale=1.;
           if(grass){
             textureScale=.73+.36*surface.r+.28*surface.g+.27*fleck;
+            if(park && hasMaterials && height<1. && side.y>.92){
+              vec3 blades=texture2D(lawnPhoto,world.xz*.28).rgb;
+              vec3 turf = blades*vec3(.53,.86,.47)+vec3(.012,.045,.005);
+              turf*=.75+.38*texture2D(grain,world.xz*.041).r;
+              color=mix(color,turf*light(side),.91);
+            }
             if(height>3.){
               vec4 leaves=texture2D(grain,(localPos.xy+localPos.z*.69)*.29);
               textureScale*=.54+leaves.g*.72+.44*leaves.b;
@@ -539,9 +635,21 @@ export function materials() {
               color*=mix(vec3(.84,.97,1.15),vec3(1.2,.92,.74),hash(floor(coord/vec2(.65,.395))));
             }
           }
+          if(park && church && height>6. && side.y>.58 && tint.r>tint.g*2.1){
+            vec2 tiles=localPos.xz*vec2(4.5,3.2);
+            float rib=cos(tiles.x*6.283);
+            float grout=.71+.22*fract(tiles.y)+.12*rib;
+            color*=mix(grout,.8,smoothstep(.08,.5,fwidth(tiles.x)));
+            color*=.65+.48*texture2D(grain,localPos.xz*.021).r;
+          }
+          if(park && !grass && hasMaterials && !wood){
+            vec3 patina=texture2D(plasterPhoto,coord*.25).rgb;
+            color*=.55+.76*patina;
+            if(side.y>.92 && height<.9) textureScale*=.81+.29*surface.g;
+          }
           if(!grass)textureScale*=.90+.101*surface.g+.096*surface.r;
           color*=mix(1.,textureScale,detail);
-          if(church && tint.r>.99 && tint.g>.83 && tint.g<.865 && tint.b<.56)
+          if((church || park) && tint.r>.99 && tint.g>.83 && tint.g<.865 && tint.b<.56)
             color+=night*vec3(1.72,1.12,.52);
         }
         if(colpatria && height>30. && height<192. && abs(side.y)<.15 && tint.r>.42){
@@ -549,6 +657,11 @@ export function materials() {
           color=mix(color,leds*(.63+.14*cos(height*1.62)),night);
         }
         if(side.y>.92 && height<10. && vFogDepth<600.){
+          if(park && height<1. && night>.01){
+            vec2 path=church ? vec2(abs(localPos.x+7.)-3.95,mod(localPos.z+7.,14.)-7.)
+                            : vec2(mod(localPos.x+81.5,23.)-11.5,abs(localPos.z)-12.5);
+            color+=night*tint*vec3(.78,.49,.24)*exp(-.045*dot(path,path));
+          }
           float occlusion=raised(vec2(1.45,0.),0.)+raised(vec2(-1.45,0.),0.)+
                           raised(vec2(0.,1.45),0.)+raised(vec2(0.,-1.45),0.);
           float shade=0.;

@@ -1,3 +1,4 @@
+import lotUse from './lotUse.json' with { type: 'json' }
 import { casterLayer } from './shadows.ts'
 import * as THREE from 'three'
 import { foundation, type Ground } from './geography.ts'
@@ -51,6 +52,11 @@ function visit(
   }
 }
 
+function parcelSeed(header: number) {
+  // Reading the packed header through Int16Array sign-extends its high byte.
+  return ((header >> 8) & 255) / 256
+}
+
 function storeys(levels: number) {
   return levels * (levels >= 12 ? 3.38 : 3.12) + 0.9
 }
@@ -81,6 +87,11 @@ function intersects(data: Int16Array, start: number, end: number, x: number, z: 
 }
 
 const brick = [0xb45d3f, 0xc57454, 0xc9846d, 0xd28c6a, 0xa4533a, 0xe3bd9a, 0xc06245, 0xe5ded0, 0xc8ad94]
+const stucco = [0xebe2cc, 0xe4c788, 0xf1e9df, 0xdca871, 0xc2cfc0, 0xe7d9bf, 0xd48462, 0xf1ead9]
+// Index the municipal use table by the packed tile and offset. Edge codes
+// are ordered last-to-first, first-to-second, etc., as in the outer ring.
+type LotUse = [main: number, groundFloor: number, edges: string]
+const parcels = lotUse as unknown as Record<number, Record<number, LotUse>>
 const glass = [0x86a0ac, 0xaebcc1, 0xcbd5d0, 0x90abb3, 0xdfdfd5, 0x537888]
 
 // Only close tiles need actual depth at the edge of each floor. Reuse the
@@ -93,11 +104,20 @@ function detailing() {
   const transform = new THREE.Matrix4(),
     scale = new THREE.Vector3(),
     tint = new THREE.Color()
-  function box(x: number, y: number, z: number, w: number, h: number, d: number, yaw: number, color: number) {
-    transform
-      .makeRotationY(yaw)
-      .scale(scale.set(w, h, d))
-      .setPosition(x, y, z)
+  function box(
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+    yaw: number,
+    color: number,
+    roll = 0,
+  ) {
+    transform.makeRotationY(yaw)
+    if (roll) transform.multiply(new THREE.Matrix4().makeRotationZ(roll))
+    transform.scale(scale.set(w, h, d)).setPosition(x, y, z)
     transform.toArray(matrices, matrices.length)
     tint.setHex(color).toArray(colors, colors.length)
   }
@@ -110,14 +130,16 @@ function detailing() {
     floors: number,
     y: number,
     top: number,
+    lot?: LotUse,
   ) {
     let a = ring[ring.length - 1],
       edge = 0
     let left = a,
       right = a
-    for (const b of ring) {
+    for (let i = 0; i < ring.length; i++) {
+      const b = ring[i]
       const span = a.distanceTo(b)
-      if (span > edge) {
+      if (span > edge && (!lot || lot[2][i] === '1')) {
         edge = span
         left = a
         right = b
@@ -153,7 +175,7 @@ function detailing() {
     ) {
       box(x + dx * offset + dz * out, level, z + dz * offset - dx * out, width, h, d, yaw, color)
     }
-    if (floors >= 5 && floors < 17 && seed < 0.57) {
+    if (floors >= 5 && floors < 17 && (lot ? lot[0] === 3 || lot[0] === 7 : seed < 0.57)) {
       const width = Math.min(edge * 0.41, 5.8)
       const shift = (seed - 0.29) * edge * 0.54
       for (let i = 1; i < floors; i++) {
@@ -181,7 +203,7 @@ function detailing() {
 
 // Bake indexed wall strips and triangulate the roofs once per active tile.
 // A single draw call can cover thousands of different footprints.
-export function bakeBlock(data: Int16Array, ground: Ground) {
+export function bakeBlock(data: Int16Array, ground: Ground, id?: number) {
   const vertices: number[] = [],
     normals: number[] = [],
     uv: number[] = [],
@@ -190,6 +212,7 @@ export function bakeBlock(data: Int16Array, ground: Ground) {
     indices: number[] = []
   const bounds: number[] = []
   const trim = detailing()
+  const district = id === undefined ? undefined : parcels[id]
   const tint = new THREE.Color()
   let seed = 0,
     height = 0
@@ -211,21 +234,39 @@ export function bakeBlock(data: Int16Array, ground: Ground) {
     paint.push(tint.r * 255, tint.g * 255, tint.b * 255)
     slabs.push(w, height, seed, kind)
   }
-  function wall(ax: number, az: number, bx: number, bz: number, bottom: number, top: number, v: number) {
+  function wall(
+    ax: number,
+    az: number,
+    bx: number,
+    bz: number,
+    bottom: number,
+    top: number,
+    v: number,
+    kind: number,
+  ) {
     const w = Math.hypot(bx - ax, bz - az)
     const nx = (bz - az) / w,
       nz = (ax - bx) / w
     const i = vertices.length / 3
-    vertex(ax, bottom, az, nx, 0, nz, 0, v, w, 0)
-    vertex(ax, top, az, nx, 0, nz, 0, 1, w, 0)
-    vertex(bx, bottom, bz, nx, 0, nz, 1, v, w, 0)
-    vertex(bx, top, bz, nx, 0, nz, 1, 1, w, 0)
+    vertex(ax, bottom, az, nx, 0, nz, 0, v, w, kind)
+    vertex(ax, top, az, nx, 0, nz, 0, 1, w, kind)
+    vertex(bx, bottom, bz, nx, 0, nz, 1, v, w, kind)
+    vertex(bx, top, bz, nx, 0, nz, 1, 1, w, kind)
     indices.push(i, i + 1, i + 2, i + 2, i + 1, i + 3)
   }
   visit(data, (start, end, x0, z0, x1, z1) => {
     const floors = data[start] & 255
-    seed = (data[start] >>> 8) / 256
-    const palette = floors > 10 && seed > 0.36 ? glass : brick
+    seed = parcelSeed(data[start])
+    const lot = district?.[start]
+    const palette = lot
+      ? lot[0] === 6
+        ? glass
+        : x0 > 7000 && floors < 5
+          ? stucco
+          : brick
+      : floors > 10 && seed > 0.36
+        ? glass
+        : brick
     tint.setHex(palette[Math.floor(seed * 173) % palette.length])
     const { base: y, low } = foundation(ground, x0, z0, x1, z1)
     const top = y + storeys(floors),
@@ -249,7 +290,7 @@ export function bakeBlock(data: Int16Array, ground: Ground) {
     const outline = rings[0]
     const quad = rings.length === 1 && outline.length === 4 && isConvex(outline)
     let pitched = false
-    if (quad && floors <= 4 && seed < 0.48) {
+    if (quad && floors <= 4 && (lot ? x0 > 7000 && seed < 0.74 : seed < 0.48)) {
       // Inset each end of the ridge so even skew lots have a watertight
       // hip roof. Keep the original four eaves on the surveyed wall edges.
       const lengths = outline.map((a, i) => a.distanceTo(outline[(i + 1) % 4]))
@@ -310,12 +351,24 @@ export function bakeBlock(data: Int16Array, ground: Ground) {
         for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(outline, rings.slice(1)))
           indices.push(roof + a, roof + c, roof + b)
       }
-      trim.add(data, start, end, outline, seed, floors, y, top)
+      trim.add(data, start, end, outline, seed, floors, y, top, lot)
     }
     for (const ring of rings) {
       let a = ring[ring.length - 1]
-      for (const b of ring) {
-        wall(a.x, a.y, b.x, b.y, bottom, top, 1 - (((top - bottom) / (top - y)) * (height - 5)) / height)
+      for (let i = 0; i < ring.length; i++) {
+        const b = ring[i]
+        const edge = ring === outline ? lot?.[2][i] : '0'
+        const kind = !lot ? 0 : edge === '2' ? 9 : lot[0] + (edge === '1' ? 10 * lot[1] : 0)
+        wall(
+          a.x,
+          a.y,
+          b.x,
+          b.y,
+          bottom,
+          top,
+          1 - (((top - bottom) / (top - y)) * (height - 5)) / height,
+          kind,
+        )
         a = b
       }
     }
@@ -396,13 +449,13 @@ export async function loadBlocks(i: number, j: number) {
   return readTiles(await new Response(stream).arrayBuffer())
 }
 
-type Block = ReturnType<typeof buildBlock> & { mesh: THREE.Mesh }
+type Block = ReturnType<typeof buildBlock> & { mesh: THREE.Mesh; id: number }
 // Small features get real depth at walking distance. Work only on nearby
 // street-facing edges, never across courtyard paths or party walls.
 type Clearance = (x: number, z: number) => number
 function frontages(blocks: Iterable<Block>, x: number, z: number, ground: Ground, clearance: Clearance) {
   const { box, matrices, colors } = detailing()
-  plots: for (const { data, extents } of blocks) {
+  plots: for (const { data, extents, id } of blocks) {
     for (let i = 0; i < extents.length; i += 6) {
       if (
         extents[i] > x + 128 ||
@@ -412,7 +465,8 @@ function frontages(blocks: Iterable<Block>, x: number, z: number, ground: Ground
       )
         continue
       const [x0, z0, x1, z1, start] = extents.subarray(i, i + 5)
-      const seed = (data[start] >>> 8) / 256,
+      const lot = parcels[id]?.[start]
+      const seed = parcelSeed(data[start]),
         floors = data[start] & 255
       const { base } = foundation(ground, x0, z0, x1, z1)
       const h = storeys(floors),
@@ -421,6 +475,7 @@ function frontages(blocks: Iterable<Block>, x: number, z: number, ground: Ground
         end = first + 2 * (data[start + 1] & 32767)
       for (let j = first; j < end; j += 2) {
         const k = j + 2 === end ? first : j + 2
+        if (lot && lot[2][(k - first) / 2] !== '1') continue
         const ax = data[j] * 0.5,
           az = data[j + 1] * 0.5
         const ux = data[k] * 0.5 - ax,
@@ -432,23 +487,56 @@ function frontages(blocks: Iterable<Block>, x: number, z: number, ground: Ground
         const cx = ax + ux * 0.5,
           cz = az + uz * 0.5
         const gap = clearance(cx, cz)
-        if (gap < 1 || gap > 14 || clearance(cx + dz, cz - dx) > gap - 0.46) continue
+        if (gap < 1 || (!lot && (gap > 14 || clearance(cx + dz, cz - dx) > gap - 0.46))) continue
         const yaw = -Math.atan2(dz, dx)
         const piece = (u: number, y: number, w: number, height: number, depth: number, color: number) => {
           const d = depth * 0.5 - 0.025
           box(ax + dx * u + dz * d, base + y, az + dz * u - dx * d, w, height, depth, yaw, color)
         }
-        const shop = seed > 0.31 && width > 4.7,
-          office = floors >= 10 && seed > 0.36
+        const dining = lot?.[1] === 5
+        const shop = (lot ? dining || lot[1] === 4 : seed > 0.31) && width > 4.7,
+          office = lot ? lot[0] === 6 : floors >= 10 && seed > 0.36
         const bays = Math.max(1, Math.floor(width / (office ? 2.65 : 3.8)))
         const span = width / bays,
           entry = width - span * 0.5
         const pale = seed < 0.5 ? 0xdbcbb5 : 0xc9c3b8
         if (shop) {
           const canvas = [0x854533, 0x2f6053, 0x34475c, 0xc5975e][Math.floor(seed * 32) % 4]
-          piece(width * 0.5, level * 0.75, width - 0.17, 0.135, 1.06, canvas)
-          piece(width * 0.5, level * 0.714, width - 0.18, 0.15, 1.1, canvas)
-          piece(width * 0.5, level * 0.686, width - 0.16, 0.048, 1.11, pale)
+          if (dining) {
+            // Sloped canvas with alternating gores, a short valance and brass trim.
+            const stripes = Math.ceil((width - 0.18) / 0.38),
+              band = (width - 0.18) / stripes
+            for (let b = 0; b < stripes; b++) {
+              const u = 0.09 + (b + 0.5) * band
+              const color = b % 2 ? canvas : seed < 0.55 ? 0xf5dfb2 : 0xe0c5a2
+              box(
+                ax + dx * u + dz * 0.66,
+                base + level * 0.74,
+                az + dz * u - dx * 0.66,
+                1.46,
+                0.075,
+                band,
+                yaw + Math.PI / 2,
+                color,
+                0.31,
+              )
+              box(
+                ax + dx * u + dz * 1.34,
+                base + level * 0.74 - 0.31,
+                az + dz * u - dx * 1.34,
+                0.08,
+                0.19,
+                band,
+                yaw + Math.PI / 2,
+                color,
+              )
+            }
+            piece(width / 2, level * 0.81, width - 0.12, 0.076, 0.25, 0xcfa86c)
+          } else {
+            piece(width * 0.5, level * 0.75, width - 0.17, 0.135, 1.06, canvas)
+            piece(width * 0.5, level * 0.714, width - 0.18, 0.15, 1.1, canvas)
+            piece(width * 0.5, level * 0.686, width - 0.16, 0.048, 1.11, pale)
+          }
           const count = Math.max(1, Math.floor(width / 7.5))
           for (let b = 0; b <= count; b++)
             piece(0.13 + ((width - 0.26) * b) / count, level * 0.35, 0.22, level * 0.7, 0.21, 0x69645f)
@@ -456,7 +544,17 @@ function frontages(blocks: Iterable<Block>, x: number, z: number, ground: Ground
           piece(entry, level * 0.774, 2.42, 0.17, 1.07, pale)
           for (const side of [-1, 1]) piece(entry + side * 1.02, level * 0.38, 0.15, level * 0.75, 0.26, pale)
         }
-        if (office) {
+        if (lot && !shop) {
+          const iron = office ? 0x273038 : 0x453327
+          piece(entry, level * 0.74, 2.2, 0.08, 1.24, iron)
+          for (const sign of [-1, 1]) piece(entry + sign * 1.1, level * 0.36, 0.075, level * 0.74, 0.34, iron)
+          if (!office && floors <= 4) {
+            for (let b = 0; b < bays - 1; b++)
+              for (let n = -3; n <= 3; n++)
+                piece((b + 0.5) * span + n * span * 0.069, level * 0.51, 0.035, level * 0.56, 0.12, iron)
+          }
+        }
+        if (office && floors > 1) {
           for (let b = 0; b <= bays; b++)
             piece(0.1 + ((width - 0.2) * b) / bays, (h + level) * 0.5, 0.13, h - level, 0.26, 0x58636c)
         } else {
@@ -600,7 +698,7 @@ export function createDistricts(
     // Upload at most one new mesh per frame.
     const next = worker ? jobs.find((job) => ready.has(job.id)) : jobs[0]
     if (next) {
-      const block = buildBlock(next.data, ready.get(next.id) ?? bakeBlock(next.data, ground))
+      const block = buildBlock(next.data, ready.get(next.id) ?? bakeBlock(next.data, ground, next.id))
       ready.delete(next.id)
       const mesh = new THREE.Mesh(block.geometry, walls)
       mesh.layers.enable(casterLayer)
@@ -609,7 +707,7 @@ export function createDistricts(
         block.trim.layers.enable(casterLayer)
       }
       if (next.dist < 760) revision++
-      active.set(next.id, { ...block, mesh })
+      active.set(next.id, { ...block, mesh, id: next.id })
       scene.add(mesh)
       dirty = jobs.length > 1
     }

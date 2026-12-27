@@ -23,6 +23,7 @@ export const gold = 0xeab755,
 // Bake each site into one flat-shaded mesh. Architectural dimensions use
 // metres, with y measured from the foot of each solid and +Z facing the plaza.
 export class Site {
+  readonly sprays: number[] = []
   private vertices: number[] = []
   private colors: number[] = []
   private tint = new THREE.Color()
@@ -79,6 +80,7 @@ export class Site {
     mesh.setAttribute('color', new THREE.Float32BufferAttribute(this.colors, 3))
     mesh.computeVertexNormals()
     const group = new THREE.Group()
+    if (this.sprays.length) group.userData.sprays = this.sprays
     group.add(new THREE.Mesh(mesh, new THREE.MeshLambertMaterial({ vertexColors: true })))
     return group
   }

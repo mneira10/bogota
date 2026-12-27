@@ -8,6 +8,6 @@ self.onmessage = ({ data }: MessageEvent<Message>) => {
     ground = makeElevation(data.heights)
     return
   }
-  const baked = bakeBlock(data.data, ground)
+  const baked = bakeBlock(data.data, ground, data.id)
   self.postMessage({ id: data.id, baked }, { transfer: Object.values(baked).map((a) => a.buffer) })
 }

@@ -41,6 +41,14 @@ test('walls, roof triangles and collision follow the same concave outline and co
   assert.equal(area, 40 * 40 - 20 * 20 - 5 * 5)
 })
 
+test('the packed colour byte stays in range for signed parcel headers', () => {
+  for (const byte of [0, 127, 128, 255]) {
+    const data = new Int16Array([(byte << 8) | 6, 4, 0, 0, 32, 0, 32, 16, 0, 16])
+    const { slabs } = bakeBlock(data, () => 0)
+    for (let i = 2; i < slabs.length; i += 4) assert.equal(slabs[i], byte / 256)
+  }
+})
+
 test('every skyline tile has a matching compressed local tile with well-formed rings', () => {
   const high = readTiles(skyline)
   function count(data, sky) {
@@ -125,4 +133,32 @@ test('a sloping lot has a continuous foundation and a ridge above all four eaves
       (p.getZ(b) - p.getZ(a)) * (p.getX(c) - p.getX(a)) - (p.getX(b) - p.getX(a)) * (p.getZ(c) - p.getZ(a))
     assert.ok(normal > 0)
   }
+})
+
+test('every northern land-use record still matches its shipped contour and the shader attributes', () => {
+  const lots = JSON.parse(readFileSync('src/lotUse.json', 'utf8'))
+  const towers = readTiles(skyline)
+  const tally = new Set()
+  for (const [key, uses] of Object.entries(lots)) {
+    const id = Number(key)
+    const tile = id >= 10000 ? id - 10000 : id
+    const x = Math.round(tile / 100),
+      z = tile - 100 * x
+    const data =
+      id >= 10000
+        ? towers.get(tile)
+        : unpack(gunzipSync(read('blocks/' + Math.floor(x / 3) + '_' + Math.floor(z / 3) + '.bin'))).get(tile)
+    const { slabs, extents } = bakeBlock(data, ground, id)
+    const starts = new Set()
+    for (let i = 4; i < extents.length; i += 6) starts.add(extents[i])
+    for (const [offset, [main, front, edges]] of Object.entries(uses)) {
+      const start = Number(offset)
+      assert.ok(starts.has(start))
+      assert.equal(data[start + 1] & 32767, edges.length)
+      assert.match(edges, /^[012]+$/)
+      assert.ok(main >= 3 && main <= 8 && front >= 3 && front <= 8)
+    }
+    for (let i = 3; i < slabs.length; i += 4) tally.add(slabs[i])
+  }
+  for (const code of [9, 33, 44, 55, 66]) assert.ok(tally.has(code), 'missing facade code ' + code)
 })

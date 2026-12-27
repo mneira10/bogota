@@ -33,7 +33,8 @@ for way in osmium.FileProcessor(path).with_locations():
     name = 'TransMilenio' if bus else t.get('name','')
     index = names.setdefault(name, len(names))
     nodes.update(pts)
-    roads.append((pts,width,int(one) + int(bus)*2,index))
+    bridge = t.get('bridge') not in (None, 'no')
+    roads.append((pts,width,int(one) + int(bus)*2 + int(bridge)*4,index))
 
 # Keep junction nodes even on an otherwise straight road, so traffic can change streets.
 data = bytearray()

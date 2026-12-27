@@ -1,9 +1,9 @@
-import { along, distanceTo, project, type Street, type Streets } from './streets.ts'
+import { along, deckHeight, distanceTo, project, type Street, type Streets } from './streets.ts'
 import { footprintOf, sites } from './geography.ts'
 import type { Mode } from './explore.ts'
 
 type Point = { x: number; z: number }
-type Pose = Point & { heading: number }
+type Pose = Point & { heading: number; deck?: number }
 export type Location = { name: string; road?: Street; near?: boolean }
 const places = sites.map(footprintOf)
 
@@ -21,6 +21,7 @@ export function locateStreet(network: Streets, p: Pose, mode: Mode, previous = '
     road: Street | undefined
   for (const s of network.nearby(p.x, p.z, radius)) {
     if (!s.name || s.bus) continue
+    if (!flying && Math.abs(deckHeight(s, project(s, p.x, p.z)) - (p.deck ?? 0)) > 1) continue
     const distance = distanceTo(s, p.x, p.z)
     const offset = distance - s.half
     const alignment = Math.abs(s.dx * dx + s.dz * dz)

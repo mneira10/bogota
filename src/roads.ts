@@ -1,9 +1,10 @@
+import { bridgeBuilder } from './bridges.ts'
 import { streetShade, streetLight } from './shadows.ts'
 import { drape, type StripPoint } from './drape.ts'
 import * as THREE from 'three'
 import { landscapeNoise } from './sky.ts'
 import type { Ground } from './geography.ts'
-import { along, type Street, type Streets } from './streets.ts'
+import { along, deckHeight, type Street, type Streets } from './streets.ts'
 
 const roadMaterial = new THREE.ShaderMaterial({
   side: THREE.DoubleSide,
@@ -136,6 +137,7 @@ function join(streets: Streets, s: Street, end: boolean) {
 }
 
 export function roadMesh(roads: Street[], ground: Ground, near: boolean, streets: Streets) {
+  const bridges = bridgeBuilder(ground, streets, near)
   const junction: number[] = []
   const positions: number[] = [],
     lanes: number[] = [],
@@ -144,7 +146,8 @@ export function roadMesh(roads: Street[], ground: Ground, near: boolean, streets
     const type = s.bus ? 2 : s.oneWay ? 1 : 0
     const extra = s.bus ? 0.15 : s.half < 4 ? 1.65 : 2.25
     const width = s.half
-    const across = near ? [-width - extra, -width, 0, width, width + extra] : [-width, width]
+    const across =
+      near || s.bridge || s.ramp ? [-width - extra, -width, 0, width, width + extra] : [-width, width]
     const start = join(streets, s, false),
       finish = join(streets, s, true)
     const emit = (points: StripPoint[]) => {
@@ -174,15 +177,26 @@ export function roadMesh(roads: Street[], ground: Ground, near: boolean, streets
         ...p,
         across: offset,
         along: t,
-        lift: walk ? 0.045 : 0.125,
-        margin: near ? Math.min(4, margin, streets.clearance(p.x, p.z, s)) : Math.min(12, margin),
+        lift: (walk ? 0.045 : 0.125) + deckHeight(s, t),
+        margin:
+          near && !s.bridge ? Math.min(4, margin, streets.clearance(p.x, p.z, s)) : Math.min(12, margin),
       }
     }
-    const count = Math.max(1, Math.ceil(s.length / (near ? 4 : 18)))
+    const count = Math.max(1, Math.ceil(s.length / (s.bridge || s.ramp ? 3.8 : near ? 4 : 18)))
     let row = across.map((offset) => point(0, offset))
     for (let j = 1; j <= count; j++) {
       const next = across.map((offset) => point((s.length * j) / count, offset))
       for (let i = 1; i < across.length; i++) drape([row[i - 1], row[i], next[i], next[i - 1]], emit)
+      if (s.bridge || s.ramp)
+        bridges.connect(
+          s,
+          row[0],
+          row[row.length - 1],
+          next[0],
+          next[next.length - 1],
+          (s.length * j) / count,
+          (s.length * (j - 1)) / count,
+        )
       row = next
     }
     // Cover the wedge between sharply angled streets without extending
@@ -198,7 +212,7 @@ export function roadMesh(roads: Street[], ground: Ground, near: boolean, streets
           z: center.z + width * Math.sin(a),
           across: 0,
           along: 0,
-          lift: 0.115,
+          lift: 0.115 + deckHeight(s, t),
           margin: -1,
         })
       }
@@ -211,7 +225,10 @@ export function roadMesh(roads: Street[], ground: Ground, near: boolean, streets
   geometry.setAttribute('lane', new THREE.Float32BufferAttribute(lanes, 4))
   geometry.setIndex(indices)
   geometry.computeBoundingSphere()
-  return new THREE.Mesh(geometry, roadMaterial)
+  const road = new THREE.Mesh(geometry, roadMaterial)
+  const structures = bridges.build()
+  if (structures) road.add(structures)
+  return road
 }
 
 function lampPoints(streets: Street[], ground: Ground, network: Streets) {
@@ -221,7 +238,7 @@ function lampPoints(streets: Street[], ground: Ground, network: Streets) {
     for (let t = 18; t < s.length - 5; t += 36) {
       const p = along(s, t, s.half + 0.65)
       if (network.clearance(p.x, p.z) < 0.35) continue
-      locations.push(p.x, ground(p.x, p.z) + 7, p.z)
+      locations.push(p.x, ground(p.x, p.z) + deckHeight(s, t) + 7, p.z)
     }
   }
   const geometry = new THREE.BufferGeometry()
@@ -261,7 +278,7 @@ function lampPosts(streets: Street[], ground: Ground, network: Streets) {
     if (s.bus || s.half < 3.5) continue
     for (let t = 18; t < s.length - 5; t += 36) {
       const p = along(s, t, s.half + 0.65),
-        y = ground(p.x, p.z)
+        y = ground(p.x, p.z) + deckHeight(s, t)
       if (network.clearance(p.x, p.z) < 0.35) continue
       poles.push(new THREE.Matrix4().makeScale(1, 7, 1).setPosition(p.x, y, p.z))
       fixtures.push(
@@ -314,6 +331,7 @@ export function createRoads(scene: THREE.Scene, streets: Streets, ground: Ground
   const remove = (key: number) => {
     const entry = cache.get(key)
     if (!entry) return
+    for (const child of entry.road.children) (child as THREE.Mesh).geometry.dispose()
     for (const mesh of [entry.road, entry.lights, entry.posts?.post, entry.posts?.lamp]) {
       if (!mesh) continue
       scene.remove(mesh)
@@ -341,7 +359,7 @@ export function createRoads(scene: THREE.Scene, streets: Streets, ground: Ground
         used.add(id)
         if (cache.get(id)?.near === near) continue
         remove(id)
-        const segments = all ? bucket : bucket.filter((s) => s.half >= 4 || s.bus)
+        const segments = all ? bucket : bucket.filter((s) => s.half >= 4 || s.bus || s.bridge || s.ramp)
         if (!segments.length) continue
         const road = roadMesh(segments, ground, near, streets)
         const lights = lampPoints(segments, ground, streets)

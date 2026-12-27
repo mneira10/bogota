@@ -1,14 +1,14 @@
 import { locateStreet, type Location } from './minimap.ts'
 import { approach, clamp, limit, northLimit, type Inputs } from './flight.ts'
 import type { Ground, Site } from './geography.ts'
-import { along, distanceTo, project, type Streets, type Street } from './streets.ts'
+import { along, deckHeight, distanceTo, project, type Streets, type Street } from './streets.ts'
 
 export type StreetMode = 'drive' | 'walk'
 export type Mode = 'fly' | StreetMode
-type Pose = { x: number; z: number; heading: number }
+type Pose = { x: number; z: number; heading: number; deck?: number }
 type City = {
   streets: Streets
-  safeSpeed?: (x: number, z: number, heading: number) => number
+  safeSpeed?: (x: number, z: number, heading: number, deck: number) => number
   surface: Ground
   ground: Ground
   blocked: (x: number, z: number, radius: number) => boolean
@@ -28,6 +28,7 @@ const carFits = (city: City, x: number, z: number, heading: number) => {
 export class Explorer {
   x = 0
   y = 0
+  deck = 0
   z = 0
   heading = 0
   speed = 0
@@ -63,7 +64,7 @@ export class Explorer {
         const p = along(road, d, road.oneWay && road.half < 3.5 ? 0 : road.half * 0.47)
         const heading = Math.atan2(road.dx, -road.dz)
         if (!carFits(city, p.x, p.z, heading)) continue
-        point = { ...p, heading }
+        point = { ...p, heading, deck: deckHeight(road, d) }
         best = score
       }
       if (point) break
@@ -73,11 +74,17 @@ export class Explorer {
     this.destination = destination
     if (mode === 'walk') {
       this.switchMode(city)
+      if (destination) this.deck = 0
       if (destination?.id === 'usaquen') {
         // Face the church across Carrera 6 from the plaza's central path.
         this.x = x - 7 * Math.cos(destination.rotation) + 1.8 * Math.sin(destination.rotation)
         this.z = z + 7 * Math.sin(destination.rotation) + 1.8 * Math.cos(destination.rotation)
         this.heading = -destination.rotation
+      } else if (destination?.id === 'parque93') {
+        // From the west terrace, look down the lawn toward the palms.
+        this.x = x - 48 * Math.cos(destination.rotation)
+        this.z = z + 48 * Math.sin(destination.rotation)
+        this.heading = Math.PI / 2 - destination.rotation
       } else if (destination) {
         // Choose an open position on the landmark grounds, facing the model.
         search: for (const r of [24, 45, 70, 110, 170, 230])
@@ -104,21 +111,25 @@ export class Explorer {
 
   switchMode(city: City) {
     if (this.mode === 'drive') {
-      this.parked = { x: this.x, z: this.z, heading: this.heading }
+      this.parked = { x: this.x, z: this.z, heading: this.heading, ...(this.deck ? { deck: this.deck } : {}) }
       // Try both doors before the space behind the car.
-      const road = city.streets.nearest(this.x, this.z, 10)
+      const road = city.streets.nearest(this.x, this.z, 10, this.deck)
       const shoulder = (road?.half ?? 3.5) + 0.85
       for (const side of [shoulder, -shoulder, 2.4, -2.4, 0]) {
         const dx = side ? Math.cos(this.heading) * side : -Math.sin(this.heading) * 3.6
         const dz = side ? Math.sin(this.heading) * side : Math.cos(this.heading) * 3.6
         if (!inBounds(this.x + dx, this.z + dz) || city.blocked(this.x + dx, this.z + dz, 0.4)) continue
+        if (Math.abs(city.streets.deckAt(this.x + dx, this.z + dz, this.deck, 0.33) - this.deck) > 0.58)
+          continue
         this.x += dx
         this.z += dz
         this.heading -= Math.sign(side) * 0.66
         break
       }
       this.mode = 'walk'
+      this.deck = city.streets.deckAt(this.x, this.z, this.deck)
     } else if (this.parked) {
+      this.deck = this.parked.deck ?? 0
       Object.assign(this, this.parked)
       this.parked = undefined
       this.mode = 'drive'
@@ -131,12 +142,12 @@ export class Explorer {
   }
 
   private locate(city: City) {
-    const s = city.streets.nearest(this.x, this.z)
+    const s = city.streets.nearest(this.x, this.z, 38, this.deck)
     this.location = locateStreet(city.streets, this, this.mode, this.streetName)
     this.onRoad = city.streets.clearance(this.x, this.z) < 1.1
     this.lane = this.onRoad ? s : undefined
     this.nextSign = this.elapsed + 0.18
-    this.y = (this.mode === 'walk' ? city.surface : city.ground)(this.x, this.z) + 0.145
+    this.y = (this.mode === 'walk' ? city.surface : city.ground)(this.x, this.z) + this.deck + 0.145
   }
 
   step(dt: number, input: Inputs, city: City, run = false) {
@@ -156,7 +167,7 @@ export class Explorer {
       this.speed = Math.sign(this.speed) * Math.max(0, Math.abs(this.speed) - drag * dt)
       this.speed = clamp(this.speed, -7, 32)
       if (this.speed > 0 && city.safeSpeed) {
-        const pace = city.safeSpeed(this.x, this.z, this.heading)
+        const pace = city.safeSpeed(this.x, this.z, this.heading, this.deck)
         if (pace < this.speed) {
           if (pace < this.speed - 0.05) this.braking = true
           this.speed = pace
@@ -200,9 +211,19 @@ export class Explorer {
       this.speed = 0
       if (move) this.sinceImpact = 0
     }
+    if (this.x !== beforeX || this.z !== beforeZ) {
+      const next = city.streets.deckAt(this.x, this.z, this.deck, driving ? 0.95 : 0.27)
+      if (Math.abs(this.deck - next) > 0.58) {
+        // A high deck has a barrier at its edge. Stay on it until the ramp.
+        this.x = beforeX
+        this.z = beforeZ
+        this.speed = 0
+        this.sinceImpact = 0
+      } else this.deck = next
+    }
     this.distance += Math.hypot(this.x - beforeX, this.z - beforeZ)
     if (this.elapsed >= this.nextSign) this.locate(city)
-    this.y = (driving ? city.ground : city.surface)(this.x, this.z) + 0.145
+    this.y = (driving ? city.ground : city.surface)(this.x, this.z) + this.deck + 0.145
     this.assistance = this.sinceImpact < 0.65 ? (driving ? 'Blocked · Reverse to turn' : 'Path blocked') : ''
   }
 }
