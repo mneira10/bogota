@@ -48,6 +48,8 @@ Use the clock to preview any time, including sunset and night. Selecting a time 
 
 Select **Walk**, open the map and choose **North**. Plaza de Usaquén opens on the path facing Santa Bárbara. The western court and restaurant awnings are behind you. Parque de la 93 opens on the south path beside the west terrace. Walk east past the flower beds and palm garden to the playground, or follow the tactile strip on Calle 93A past the book kiosk. Switch to **Fly** and choose either site to see the roofs from above.
 
+[Walk Calle 93A](https://bogota-flight.vercel.app/?site=parque93&mode=walk&view=calle93a) to start opposite Leños & Carbón and Pesquera Jaramillo. The brick arches, planted wall, inset upper façades and two blue awnings follow the [January 2026 view from the park](https://panoramax.openstreetmap.fr/derivates/fe/04/64/2a/0caa-47b8-a094-982258ffc7c4/sd.jpg). We matched 36 photos to estimate the shape and spacing, then modeled the façades by hand. Doorways and interiors hidden by vehicles are approximate.
+
 Use `?site=parque93&mode=walk` to start at the park. The same link accepts `drive` and `fly` and any landmark ID in `src/geography.ts`. A link with just a valid site starts a flight. Unrecognized values leave the normal start screen in place.
 
 The simulator loads a 640 m square of aerial photography near each park. Building use comes from district records for each lot. The positions of individual entrances, storefronts, materials and signs are interpretations. If the photos are unavailable the original procedural surfaces remain visible.

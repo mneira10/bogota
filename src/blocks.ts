@@ -1,3 +1,4 @@
+import { panels, type Panel } from './calle93a.ts'
 import { parkFront, parkTrim, portobeloRoof, salvio } from './parkFacades.ts'
 import lotUse from './lotUse.json' with { type: 'json' }
 import { casterLayer } from './shadows.ts'
@@ -244,15 +245,28 @@ export function bakeBlock(data: Int16Array, ground: Ground, id?: number) {
     top: number,
     v: number,
     kind: number,
+    panel?: Panel,
   ) {
     const w = Math.hypot(bx - ax, bz - az)
     const nx = (bz - az) / w,
       nz = (ax - bx) / w
     const i = vertices.length / 3
-    vertex(ax, bottom, az, nx, 0, nz, 0, v, w, kind)
-    vertex(ax, top, az, nx, 0, nz, 0, 1, w, kind)
-    vertex(bx, bottom, bz, nx, 0, nz, 1, v, w, kind)
-    vertex(bx, top, bz, nx, 0, nz, 1, 1, w, kind)
+    // The panel is viewed from outside, so A is its right-hand edge.
+    // Leave a gutter at the atlas boundaries for linear filtering.
+    let u0 = 0,
+      high = 1,
+      low = v
+    if (panel) {
+      const [row, pixels] = panels[panel]
+      u0 = 1 - 2 / 512
+      high = 1 - (row + 2) / 2048
+      low = 1 - (row + pixels - 2) / 2048
+    }
+    const u1 = 1 - u0
+    vertex(ax, bottom, az, nx, 0, nz, u0, low, w, kind)
+    vertex(ax, top, az, nx, 0, nz, u0, high, w, kind)
+    vertex(bx, bottom, bz, nx, 0, nz, u1, low, w, kind)
+    vertex(bx, top, bz, nx, 0, nz, u1, high, w, kind)
     indices.push(i, i + 1, i + 2, i + 2, i + 1, i + 3)
   }
   visit(data, (start, end, x0, z0, x1, z1) => {
@@ -365,7 +379,18 @@ export function bakeBlock(data: Int16Array, ground: Ground, id?: number) {
           const profile = parkFront(id, start, b.x - a.x, b.y - a.y)
           if (profile) {
             kind = profile * 100 + (profile <= 2 ? 46 : 55)
-            parkTrim(trim.box, ground, profile, a.x, a.y, b.x, b.y, y, top)
+            parkTrim(
+              trim.box,
+              ground,
+              profile,
+              a.x,
+              a.y,
+              b.x,
+              b.y,
+              y,
+              top,
+              (name, ax, az, bx, bz, bottom, top) => wall(ax, az, bx, bz, bottom, top, 0, -3, name),
+            )
           }
           if (id === 10693 && start === 995 && b.x - a.x > 23) salvio(trim.box, a.x, a.y, b.x, b.y, y, top)
         }
@@ -721,7 +746,9 @@ export function createDistricts(
       scene.add(mesh)
       dirty = jobs.length > 1
     }
-    for (const [id, block] of active) if (block.trim) block.trim.visible = close.has(id)
+    // On the restaurant tile the instanced volumes support painted wall
+    // panels. Keep them together until the whole low-rise tile streams out.
+    for (const [id, block] of active) if (block.trim) block.trim.visible = id === 693 || close.has(id)
   }
   function blocked(x: number, z: number, r: number) {
     for (const block of active.values()) if (block.blocked(x, z, r)) return true

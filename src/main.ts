@@ -409,9 +409,11 @@ async function main() {
   const mode = params.get('mode') ?? 'fly'
   if (target && (mode === 'walk' || mode === 'drive')) {
     const explorer = new Explorer()
-    if (explorer.start(world, mode, target, target)) {
+    const streetView = mode === 'walk' && target.id === 'parque93' && params.get('view') === 'calle93a'
+    if (explorer.start(world, mode, target, target, streetView ? 'calle93a' : undefined)) {
       player = explorer
       enter()
+      if (streetView) world.look.pitch = 0.12
     }
   } else if (target && mode === 'fly') reset(target)
   world.render(flight, 0, 0, !active, 0, clock.tick(0), player)

@@ -5,6 +5,7 @@ import { gunzipSync } from 'node:zlib'
 import { Scene, Texture } from 'three'
 import { bakeBlock, readTiles } from '../src/blocks.ts'
 import { makeElevation, parkGrid, sites } from '../src/geography.ts'
+import { panels } from '../src/calle93a.ts'
 import { parkSigns } from '../src/parkFacades.ts'
 import { makeTerrain } from '../src/terrain.ts'
 import { roadMesh } from '../src/roads.ts'
@@ -122,6 +123,34 @@ test('each named park façade matches one exterior edge in the current cadastral
     parkSigns.map(() => 4),
   )
   assert.ok(matrices.every(Number.isFinite))
+})
+
+test('Calle 93A panels face the park, in photo order and set back from the glass', () => {
+  const raw = gunzipSync(read('blocks/2_-3'))
+  const data = readTiles(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength)).get(693)
+  const { vertices, normals, slabs, uv } = bakeBlock(data, ground, 693)
+  const c = Math.cos(park.rotation),
+    s = Math.sin(park.rotation)
+  const positions = {}
+  for (let i = 0; i < slabs.length / 4; i++) {
+    if (slabs[4 * i + 3] !== -3) continue
+    const x = (vertices[3 * i] + vertices[3 * i + 6]) / 2 - park.x
+    const z = (vertices[3 * i + 2] + vertices[3 * i + 8]) / 2 - park.z
+    const row = (1 - uv[2 * i + 3]) * 2048 - 2
+    const h = (uv[2 * i + 3] - uv[2 * i + 1]) * 2048 + 4
+    const [name] = Object.entries(panels).find(([, bounds]) => bounds[0] === row && bounds[1] === h)
+    assert.ok(!positions[name])
+    assert.ok(uv[2 * i] > uv[2 * i + 4], 'text should read left to right')
+    assert.ok(normals[3 * i] * s + normals[3 * i + 2] * c < -0.99)
+    positions[name] = [x * c - z * s, x * s + z * c]
+    i += 3
+  }
+  // The lot vertices are quantized to a half-metre grid.
+  const centers = { arches: [34, 58], garden: [43, 58], fish: [56.5, 57.4], plaque: [35.2, 51.9] }
+  for (const [name, [u, v]] of Object.entries(centers)) {
+    const [x, z] = positions[name]
+    assert.ok(Math.hypot(x - u, z - v) < 0.5, name)
+  }
 })
 
 test('Calle 93A paint stays aligned across both lanes and stops short of the intersection', () => {

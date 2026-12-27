@@ -1,3 +1,4 @@
+import { paintCalle93A } from './calle93a.ts'
 import { parkSigns } from './parkFacades.ts'
 import { aerialShader } from './district.ts'
 import { landscapeNoise } from './sky.ts'
@@ -46,7 +47,10 @@ function shopAtlas() {
     ctx.font = i === 3 ? 'italic bold 48px serif' : 'bold 40px sans-serif'
     ctx.fillText(name, 256, (i + 16) * 64 + 47, 478)
   })
-  return new THREE.CanvasTexture(canvas)
+  paintCalle93A(ctx)
+  const atlas = new THREE.CanvasTexture(canvas)
+  atlas.anisotropy = 4
+  return atlas
 }
 
 // The ridge only needs a second strip across the box. The remainder of the
@@ -227,7 +231,12 @@ export function materials(district?: Record<string, THREE.IUniform>) {
         vec3 color;
         float seed=style.x;
         vec3 illumination=light(side);
-        if(style.z<-.5){
+        if(style.z == -3.){
+          vec3 panel = sRGBTransferEOTF(texture2D(signs,coord)).rgb;
+          // The painted palms stay dark. Only the two fascias are backlit.
+          float signLight = float(coord.y<.0625 || coord.y>.23);
+          color=panel*(illumination+.65*night*signLight);
+        }else if(style.z<-.5){
           // The roof coordinates are shared by all sections of one parcel.
           // Terrace stone, ribbed clay tile and standing seams follow the block.
           vec2 p = style.z < -1.5 ? coord : mat2(.924,-.382,.382,.924)*coord;
@@ -445,7 +454,23 @@ export function materials(district?: Record<string, THREE.IUniform>) {
           vec3 trim=seed>.53?vec3(.088,.096,.101):vec3(.34,.29,.255);
           trim*=uv.y<.5?1.27:.65;
           color=mix(color,trim*illumination,frame*(1.-farFade));
-          if(doorFace && y<2.72 && size.x>2.8 && vFogDepth<155. && (shop || cell.x==0.)){
+          bool restaurant = profile==3. || profile==7.;
+          if(restaurant){
+            // The dark terrace glass looks into the dining room, with table
+            // edges and chair backs on a plane behind the window mullions.
+            color = y<3.15 ? glass*.69 : vec3(.036,.033,.032)*illumination;
+            if(y<3.15 && vFogDepth<100.){
+              vec2 roomPoint = vec2(x,y)-vec2(along,view.y)*1.2/facing;
+              float seat = abs(fract(roomPoint.x/1.32)-.5);
+              if (roomPoint.y<1.05 && seat<.18)
+                color=mix(color,vec3(.104,.051,.028)*illumination,.64);
+              if(abs(roomPoint.y-.83)<.058 && seat<.45)
+                color=mix(color,vec3(.53,.34,.19)*illumination,.72);
+              vec2 lamp = vec2(seat*1.32,roomPoint.y-2.38);
+              color+=vec3(.93,.49,.18)*(.26+.46*night)*exp(-dot(lamp,lamp)*34.);
+            }
+          }
+          if(!restaurant && doorFace && y<2.72 && size.x>2.8 && vFogDepth<155. && (shop || cell.x==0.)){
             // Metal framed entrances, with a recessed door, kick plate and pull.
             float door=uv.x*size.x/bays-(shop?1.5:size.x*.5/bays);
             if(abs(door)<.93){
@@ -463,7 +488,7 @@ export function materials(district?: Record<string, THREE.IUniform>) {
               if(y<.14)color=vec3(.46,.43,.39)*illumination;
             }
           }
-          if (y>2.72 && shop && vFogDepth<200.){
+          if (!restaurant && y>2.72 && shop && vFogDepth<200.){
             float choice = floor(hash(vec2(cell.x,seed))*8.);
             vec3 sign = choice<2. ? vec3(.46,.075,.035) : choice<4. ? vec3(.024,.19,.15) :
                         choice<6. ? vec3(.04,.12,.26) : vec3(.45,.235,.03);
@@ -475,9 +500,7 @@ export function materials(district?: Record<string, THREE.IUniform>) {
             if(profile>0.){
               choice=15.+profile;
               signU=.5+(x-size.x*.5)/(profile==4.?6.:8.);
-              sign=profile==3.?vec3(.017,.091,.24):
-                   profile==7.?vec3(.22,.055,.024):
-                   profile==4.?vec3(.29,.115,.078):vec3(.025,.032,.033);
+              sign=profile==4.?vec3(.29,.115,.078):vec3(.025,.032,.033);
             }
             float ink=texture2D(signs,vec2(signU,1.-(choice+1.-(y-2.72)/.93)/32.)).a;
             if(signU<0.||signU>1.)ink=0.;

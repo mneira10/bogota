@@ -50,7 +50,13 @@ export class Explorer {
   private onRoad = true
   private lane?: Street
 
-  start(city: City, mode: StreetMode, location?: { x: number; z: number }, destination?: Site) {
+  start(
+    city: City,
+    mode: StreetMode,
+    location?: { x: number; z: number },
+    destination?: Site,
+    view?: 'calle93a',
+  ) {
     const { x, z } = location ?? { x: 2394, z: 760 }
     const { streets } = city
     let point: Pose | undefined
@@ -81,10 +87,13 @@ export class Explorer {
         this.z = z + 7 * Math.sin(destination.rotation) + 1.8 * Math.cos(destination.rotation)
         this.heading = -destination.rotation
       } else if (destination?.id === 'parque93') {
-        // Start on the south promenade, with the west terrace and lawn on the left.
-        this.x = x - 56 * Math.cos(destination.rotation) + 9.8 * Math.sin(destination.rotation)
-        this.z = z + 56 * Math.sin(destination.rotation) + 9.8 * Math.cos(destination.rotation)
-        this.heading = Math.PI / 2 - destination.rotation - 0.135
+        // The shared restaurant view looks between the avenue trees. The
+        // normal park start still faces down the promenade by the terrace.
+        const [u, v, heading] =
+          view === 'calle93a' ? [17.3, 38.1, Math.PI - 0.86] : [-56, 9.8, Math.PI / 2 - 0.135]
+        this.x = x + u * Math.cos(destination.rotation) + v * Math.sin(destination.rotation)
+        this.z = z - u * Math.sin(destination.rotation) + v * Math.cos(destination.rotation)
+        this.heading = heading - destination.rotation
       } else if (destination) {
         // Choose an open position on the landmark grounds, facing the model.
         search: for (const r of [24, 45, 70, 110, 170, 230])

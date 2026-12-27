@@ -74,6 +74,26 @@ test('all map destinations have clear taxi and pedestrian starts', () => {
   }
 })
 
+test('the Calle 93A link starts on the sidewalk facing the restaurant frontages', () => {
+  const p = new Explorer()
+  const park = sites.find((s) => s.id === 'parque93')
+  assert.ok(p.start(world, 'walk', park, park, 'calle93a'))
+  assert.equal(p.streetName, 'Calle 93A')
+  assert.ok(streets.clearance(p.x, p.z) > 1)
+  assert.ok(!world.blocked(p.x, p.z, 0.4))
+  const c = Math.cos(park.rotation),
+    s = Math.sin(park.rotation)
+  // Both signs fit within a narrow portrait camera's horizontal field of view.
+  for (const u of [34, 56]) {
+    const dx = park.x + u * c + 58 * s - p.x
+    const dz = park.z - u * s + 58 * c - p.z
+    assert.ok((Math.sin(p.heading) * dx - Math.cos(p.heading) * dz) / Math.hypot(dx, dz) > Math.cos(0.36))
+  }
+  p.switchMode(world)
+  assert.equal(p.mode, 'drive')
+  assert.ok(!world.blocked(p.x, p.z, 0.9))
+})
+
 test('drive, park, walk and get back into the same taxi', () => {
   const p = new Explorer()
   p.start(world, 'drive')
