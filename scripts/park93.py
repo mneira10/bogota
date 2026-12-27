@@ -25,6 +25,7 @@ def fetch():
             bboxSR=4326,
             imageSR=4326,
             size="640,640",
+            format="tiff",
             pixelType="F32",
             interpolation="RSP_NearestNeighbor",
             adjustAspectRatio="false",
