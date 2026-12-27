@@ -33,9 +33,27 @@
     <p>
       <a href="https://datosabiertos.bogota.gov.co/dataset/construccion">Construcción. Bogotá D.C.</a> by
       Unidad Administrativa Especial de Catastro Distrital (UAECD), November 2026, under
-      <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. We simplified footprints into
-      oriented rectangles, grouped nearby lots, and estimated heights from floor counts. The façades and
-      landmark models are artistic interpretations.
+      <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. We simplified construction
+      outlines, kept separate floor counts and courtyards, and clipped them to the playable street network and
+      landmark sites. Distant buildings use grouped rectangular bounds. Most heights are estimated from floor
+      counts. Materials, façades, roof structures and lighting are artistic interpretations.
+    </p>
+    <p>
+      The dimensions of
+      <a href="https://visitbogota.co/es/que-hacer-en-bogota/cultura/torre-colpatria">Torre Colpatria</a> and
+      the two <a href="https://www.skyscrapercenter.com/complex/637">BD Bacatá towers</a>
+      also draw on Visit Bogotá and The Skyscraper Center.
+    </p>
+    <p>
+      The <a href="/world/skyline.bin">skyline</a> and neighborhood files combine construction outlines with
+      OpenStreetMap street clearances and are available under the
+      <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL</a>. The skyline is a sequence of tiles.
+      Each starts with two signed 16-bit tile indices and an unsigned 32-bit payload length. Each building
+      section contains a floor count byte, color byte, and rings. Each ring begins with a 16-bit vertex count
+      with its high bit set if another ring follows, then signed 16-bit east and south coordinate pairs in
+      half metres. The first ring is the exterior. Numbers are little-endian. For a tile (i, j) in the
+      skyline, the corresponding gzip-compressed low-rise data is at
+      <code>/world/blocks/{floor(i/3)}_{floor(j/3)}.bin</code>.
     </p>
     <h2>Streets, parks and water</h2>
     <p>

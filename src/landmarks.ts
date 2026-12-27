@@ -67,62 +67,128 @@ function monserrate(s: Site) {
   }
 }
 
+// The main prism sits diagonally on its block. Four chamfered corners
+// meet the seven exposed concrete piers along each broad face.
 function colpatria(s: Site) {
-  const glass = 0x39505d,
-    concrete = 0xd5c4a6
-  s.box(0, 0, 0, 70, 1.2, 60, stone)
-  s.box(0, 1.2, 0, 60, 13.8, 49, glass)
-  for (const y of [5, 9, 13, 15]) s.box(0, y, 0, 64, 1.2, 53, concrete)
-  s.box(0, 16, 0, 36.8, 172, 36.8, glass)
-  for (let floor = 0; floor < 47; floor++) {
-    s.box(0, 17 + floor * 3.65, 0, 37, 0.54, 37, 0x1f3442)
-  }
-  for (const side of [-1, 1]) {
-    for (let i = -7; i <= 7; i++) {
-      const offset = 2.56 * i
-      s.box(side * 18.6, 15, offset, 1.1, 174, 1.02, concrete)
-      s.box(offset, 15, side * 18.6, 1.02, 174, 1.1, concrete)
+  const glass = 0x273744,
+    concrete = 0xe4e2d9,
+    edge = 0x46545c
+  const angle = 0.6,
+    c = Math.cos(angle),
+    sn = Math.sin(angle)
+  const point = (x: number, y: number, z: number): Point => [1 + c * x + sn * z, y, 3 + c * z - sn * x]
+  function prism(w: number, cut: number, y: number, h: number, paint: number) {
+    const a = w - cut
+    const ring = [
+      [-a, -w],
+      [a, -w],
+      [w, -a],
+      [w, a],
+      [a, w],
+      [-a, w],
+      [-w, a],
+      [-w, -a],
+    ]
+    for (let j = 0; j < 8; j++) {
+      const [x, z] = ring[j],
+        [u, v] = ring[(j + 1) % 8]
+      s.face(point(x, y, z), point(x, y + h, z), point(u, y + h, v), paint, point(u, y, v))
+      s.face(point(0, y + h, 0), point(u, y + h, v), point(x, y + h, z), paint)
     }
-    for (const x of [-30, 30]) trees(s, x, 1.2, side * 26, 6.8)
   }
-  s.box(0, 188, 0, 38.3, 2, 38.3, concrete)
-  s.box(0, 190, 0, 35, 0.3, 35, 0x73828a)
-  s.box(-5, 190, -5, 16, 4.2, 14, stone)
-  spire(s, -4, 194.2, -5, 17)
-  spire(s, 11, 190, 10, 13)
+  s.box(0, -0.15, 5, 54, 1, 76, stone)
+  s.box(-2, 0.85, 30, 40, 28, 18, glass)
+  for (let j = 1; j <= 8; j++) s.box(-2, j * 3.47, 30, 40.4, 0.72, 18.4, concrete)
+  s.box(-2, 28.85, 30, 40.2, 0.6, 18.2, concrete)
+  s.box(-5, 29.45, 32, 18, 3, 6, edge)
+  prism(12.5, 3.1, 0.85, 190, glass)
+  for (let j = 1; j <= 49; j++) prism(12.61, 3.15, 3.88 * j, 0.58, 0x1b252d)
+  for (let j = 0; j < 4; j++) {
+    const yaw = angle + (j * Math.PI) / 2
+    const dx = Math.sin(yaw),
+      dz = Math.cos(yaw)
+    for (let i = -3; i <= 3; i++) {
+      const x = 1 + dx * 12.8 + dz * i * 3,
+        z = 3 + dz * 12.8 - dx * i * 3
+      s.box(x, 0.8, z, i === -3 || i === 3 ? 1.36 : 1.04, 190.8, 1.26, concrete, yaw)
+      s.box(x + dx * 0.67, 1, z + dz * 0.67, 0.16, 189, 0.12, 0xc5c4be, yaw)
+    }
+    for (const side of [-1, 1]) trees(s, dx * 19 + side * dz * 9, 0.85, 3 + dz * 19 - side * dx * 9, 5)
+  }
+  // Observation terrace, safety rails and the blue and yellow rooftop pad.
+  prism(13.45, 3.7, 190.8, 0.52, concrete)
+  prism(10.8, 1.65, 191.32, 4.1, 0xb4b9b7)
+  prism(11.1, 1.7, 195.42, 0.25, concrete)
+  for (const side of [-1, 1])
+    for (const t of [191.7, 192.12, 192.55]) {
+      const [x, y, z] = point(0, t, side * 13.1)
+      s.box(x, y, z, 18.7, 0.08, 0.09, wall, angle)
+      const [u, v, w] = point(side * 13.1, t, 0)
+      s.box(u, v, w, 0.09, 0.08, 18.7, wall, angle)
+    }
+  s.round(1, 195.67, 3, 9.7, 9.7, 0.11, 0xffcf32, 56)
+  s.round(1, 195.78, 3, 9.19, 9.19, 0.09, 0x3babc9, 56)
+  for (const side of [-1, 1])
+    s.box(1 + c * side * 1.6, 195.87, 3 - sn * side * 1.6, 0.76, 0.11, 5.8, wall, angle)
+  s.box(1, 195.87, 3, 3.1, 0.11, 0.73, wall, angle)
 }
 
 function bacata(s: Site) {
-  s.box(0, 0, 0, 112, 2, 66, stone)
-  s.box(0, 2, 0, 106, 15, 59, dark)
-  for (let i = 0; i < 4; i++) s.box(0, 4 + 4.3 * i, 0, 109, 1.2, 63, 0xc9beb2)
-  s.box(0, 17.8, 0, 106, 0.45, 58, 0x889954)
-  // Offset glazed volumes step back into a succession of roof terraces.
-  function volume(x: number, z: number, w: number, d: number, bottom: number, top: number, glass: number) {
-    s.box(x, bottom, z, w, top - bottom, d, glass)
-    const floors = Math.round((top - bottom) / 3.2)
-    for (let i = 0; i < floors; i++) {
-      const y = bottom + (i * (top - bottom)) / floors
-      s.box(x, y, z, w + 0.52, 0.55, d + 0.52, 0x2b485b)
+  // Horizontal extents and terrace breaks from the two sets of cadastral
+  // roof sections. The narrow high end of the southern tower faces east.
+  const silver = 0xb7c7c9,
+    mullion = 0x254355
+  s.box(-15, -0.4, -5, 79, 1.2, 75, stone)
+  s.box(-15, 0.8, -5, 69, 14.7, 68, 0x45657a)
+  for (let j = 1; j <= 5; j++) s.box(-15, j * 3, -5, 69.5, 0.56, 68.5, 0x93a6af)
+  s.box(-15, 15.5, -5, 69.3, 0.36, 68.3, 0x6b8651)
+  function wing(
+    left: number,
+    right: number,
+    back: number,
+    front: number,
+    levels: number,
+    top: number,
+    glass: number,
+  ) {
+    const w = right - left,
+      d = front - back,
+      x = (left + right) / 2,
+      z = (back + front) / 2
+    s.box(x, 15.8, z, w, top - 16.65, d, glass)
+    for (let i = 5; i < levels; i++) {
+      const y = 15.8 + ((top - 16.65) * (i - 5)) / (levels - 5)
+      for (const side of [-1, 1]) s.box(x, y, z + side * d * 0.5, w + 0.06, 0.39, 0.28, mullion)
+    }
+    for (let i = 0; i <= Math.round(w / 2.5); i++) {
+      const u = left + (i * w) / Math.round(w / 2.5)
+      for (const side of [-1, 1]) s.box(u, 15.8, z + side * (d * 0.5 + 0.06), 0.145, top - 16, 0.22, silver)
     }
     for (const side of [-1, 1]) {
-      s.box(x + side * (w / 2 - 2), bottom, z, 1.75, top - bottom, d + 1, 0xc9d5d4)
-      s.box(x, bottom, z + side * (d / 2 - 1.8), w + 1, top - bottom, 1.25, 0x91a7b2)
+      s.box(x + side * (w * 0.5 - 0.18), 15.8, z, 0.47, top - 16, d + 0.42, silver)
+      s.box(x + side * w * 0.5, 16, z, 0.53, top - 17, d - 0.64, glass)
     }
-    s.box(x, top - 1.3, z, w + 1.1, 1.3, d + 1.1, 0xd8ded8)
-    s.box(x, top, z, w - 2, 0.25, d - 2, 0x79918f)
+    s.box(x, top - 0.85, z, w + 0.5, 0.7, d + 0.55, silver)
+    s.box(x, top - 0.15, z, w - 0.52, 0.15, d - 0.62, 0x687d71)
+    for (const side of [-1, 1]) {
+      s.box(x, top - 0.05, z + side * (d * 0.5 - 0.23), w, 0.21, 0.17, wall)
+      s.box(x + side * (w * 0.5 - 0.2), top - 0.05, z, 0.17, 0.21, d, wall)
+    }
+    if (w > 7 && top < 150)
+      for (let i = -1; i <= 1; i++) s.oval(x + i * 1.65, top + 0.5, z + 3, 0.9, 0.62, 0.9, 0x497142)
   }
-  volume(-27, -5, 42, 40, 18, 98, 0x508199)
-  volume(-24, -7, 36, 36, 98, 143, 0x5f94a6)
-  volume(-21, -8, 30, 30, 143, 167, 0x46758f)
-  volume(22, 3, 47, 42, 18, 119, 0x43667f)
-  volume(25, 5, 40, 38, 119, 184, 0x4e839c)
-  volume(28, 6, 32, 32, 184, 216, 0x6194a9)
-  s.box(16, 18, 24.2, 9, 166, 1.5, 0x729cae)
-  s.box(35, 18, -18, 10, 101, 2, 0x2a475f)
-  s.box(35, 119, -14, 10, 65, 2, 0x2a475f)
-  s.box(31, 216, 6, 14, 2.4, 13, 0xc5cdca)
-  spire(s, 31, 218.4, 6, 21)
+  wing(-43, -36, -40, -17, 17, 52, 0x526e77)
+  wing(-36, -19, -40, -18, 24, 73, 0x344e67)
+  wing(-19, -10, -40, -18, 38, 115, 0x5e879a)
+  wing(-10, 7, -40, -18, 55, 166.8, 0x54798e)
+  wing(-10, 11, -18, -9, 46, 140, 0x365466)
+  wing(-43, -26, 7, 27, 14, 45, 0x466476)
+  wing(-26, -17, 7, 27, 23, 74, 0x527689)
+  wing(-17, -11, 7, 27, 32, 103, 0x446377)
+  wing(-11, -5, 7, 27, 41, 132, 0x567986)
+  wing(-5, 1, 7, 27, 50, 161, 0x3a596c)
+  wing(1, 10, 7, 27, 58, 187, 0x537987)
+  wing(10, 15, 7, 27, 67, 215.8, 0x385163)
 }
 
 function bolivar(s: Site) {

@@ -127,7 +127,12 @@ export function materials() {
       `
       flat varying vec3 size;
       flat varying vec3 style;
+      #ifndef USE_INSTANCING
+        attribute vec4 slab;
+        attribute vec3 paint;
+      #endif
       void main(){
+        #ifdef USE_INSTANCING
         size = vec3(length(instanceMatrix[0].xyz),instanceMatrix[1].y,length(instanceMatrix[2].xyz));
         float seed = fract(dot(instanceMatrix[3].xz, vec2(.29331,.41527)));
         float pitch = size.y < 25. && seed<.52 ? min(3.2,size.x*.15) : 0.;
@@ -153,6 +158,14 @@ export function materials() {
         }
         if(abs(normal.x)>.5) size.x = size.z;
         world = (instanceMatrix * vec4(pos,1.)).xyz;
+        #else
+        size = vec3(slab.xy,0.);
+        style = vec3(slab.z,0.,slab.w);
+        side = normal;
+        tint = paint;
+        coord = uv;
+        world = position;
+        #endif
         ` +
       vertexProjection,
     fragmentShader:
@@ -171,7 +184,24 @@ export function materials() {
         vec3 color;
         float seed=style.x;
         vec3 illumination=light(side);
-        if (style.z>1.5){
+        if(style.z<-.5){
+          // The roof coordinates are shared by all sections of one parcel.
+          // Terrace stone, ribbed clay tile and standing seams follow the block.
+          vec2 p = mat2(.924,-.382,.382,.924)*coord;
+          vec2 slab = p/vec2(2.4,1.2);
+          vec2 f = abs(fract(slab)-.5);
+          float grout = smoothstep(.47,.5,max(f.x,f.y))*(1.-smoothstep(.05,.31,fwidth(slab.y)));
+          vec3 concrete = mix(vec3(.26,.24,.22),vec3(.61,.56,.49),seed);
+          color = concrete*(.9+.16*hash(floor(slab))-.21*grout);
+          if(size.y<24. && seed<.48){
+            color=mix(vec3(.35,.092,.049),vec3(.69,.27,.135),seed*2.);
+            color*=.87+.13*cos(p.x*28.)*(1.-smoothstep(.04,.23,fwidth(p.x)));
+          }else if(seed>.82){
+            color=mix(vec3(.26,.31,.35),vec3(.59,.64,.67),fract(seed*30.));
+            color*=1.-.26*step(.935,fract(p.y*1.24))*(1.-smoothstep(.06,.48,fwidth(p.y)));
+          }
+          color*=illumination;
+        }else if (style.z>1.5){
           color = mix(vec3(.66,.60,.49),tint,.27)*illumination*(.89+.11*side.y);
         }else if (style.z>.5){
           color = mix(vec3(.60,.55,.48),tint,.48) * illumination;
@@ -210,7 +240,7 @@ export function materials() {
           float y = coord.y*size.y-5.;
           float x = coord.x*size.x;
           bool office=height>36. && seed>.36;
-          bool shop=seed>.31 && y<3.65;
+          bool shop=seed>.31 && y<3.65 && size.x>4.7;
           float bays = max(1.,floor(size.x/(shop?7.5:office?2.65:3.8)));
           vec2 grid=vec2(coord.x*bays,y/3.65);
           vec2 cell = floor(grid);
@@ -223,6 +253,7 @@ export function materials() {
             vec2(.27+.096*seed, .264+.045*seed);
           float window = pane(q,opening,aa);
           float frame = max(0.,pane(q,opening+.032,aa)-window);
+          if(size.x<1.68){window=0.;frame=0.;}
           if(y<.11 || (cell.y+1.)*3.65>height+.3 || (!shop && cell.x==0. && cell.y==0.)){
             window=0.;frame=0.;
           }
@@ -235,6 +266,17 @@ export function materials() {
             wall *= mix(surface,1.,smoothstep(.18,.85,fwidth(brick.y)));
           }
           if (seed>.66 && uv.y>.89 && y>0.) wall *= .68;
+          if(height>16. && y>4.){
+            // Brick piers alternate with inset balconies in residential towers.
+            float rib=smoothstep(.418,.47,q.x);
+            if(office){
+              wall*=.8+.3*rib;
+              if (uv.y<.12)wall*=.52;
+            }else{
+              wall*=1.-.22*rib+.13*step(.47,q.x);
+              if(uv.y>.88 && seed<.46)wall=mix(wall,vec3(.64,.56,.48),.7);
+            }
+          }
           if (abs(height-y)<.31) wall=mix(wall,vec3(.76,.70,.61),.72);
           wall *= illumination * (.59+.41*smoothstep(-1.,min(height,17.),y));
           vec3 view = normalize(cameraPosition-world);
@@ -269,11 +311,11 @@ export function materials() {
             glass*=mix(.21,1.,mullion);
             if(abs(uv.y-.63)<.012 && !office) glass*=.45;
           }
-          float openingCoverage=office?.63:.32;
+          float openingCoverage=size.x<1.68?0.:office?.63:.32;
           window=mix(window,openingCoverage,farFade);
           color=mix(wall,glass,window);
           color=mix(color,vec3(.24,.23,.21)*illumination,frame*(1.-farFade));
-          if(y<2.72 && vFogDepth<155. && (shop || cell.x==0.)){
+          if(y<2.72 && size.x>2.8 && vFogDepth<155. && (shop || cell.x==0.)){
             // Metal framed entrances, with a recessed door, kick plate and pull.
             float door=uv.x*size.x/bays-(shop?1.5:size.x*.5/bays);
             if(abs(door)<.93){
@@ -338,7 +380,7 @@ export function materials() {
       finish,
   })
 
-  function landmark(heights: Uint8Array, width: number, depth: number, church: boolean) {
+  function landmark(heights: Uint8Array, width: number, depth: number, church: boolean, colpatria = false) {
     // Reuse the plaza collision raster for contact shade on steps and paving.
     const heightMap = new THREE.DataTexture(heights, width, depth, THREE.RedFormat)
     heightMap.minFilter = heightMap.magFilter = THREE.LinearFilter
@@ -348,6 +390,7 @@ export function materials() {
       uniforms: {
         ...uniforms,
         church: { value: church },
+        colpatria: { value: colpatria },
         heightMap: { value: heightMap },
         texel: { value: new THREE.Vector2(1 / width, 1 / depth) },
       },
@@ -376,6 +419,7 @@ export function materials() {
       uniform sampler2D heightMap;
       uniform vec2 texel;
       uniform bool church;
+      uniform bool colpatria;
 
       // Stagger courses of stone, with a dark joint and a bevel along each edge.
       float masonry(vec2 p, vec2 span, float joint) {
@@ -432,6 +476,10 @@ export function materials() {
             textureScale+=.092*grain;
           }
           color*=mix(1.,textureScale,detail);
+        }
+        if(colpatria && height>30. && height<192. && abs(side.y)<.15 && tint.r>.42){
+          vec3 leds = height>111.?vec3(1.,.64,.055):height>70.?vec3(.042,.22,1.):vec3(.94,.035,.046);
+          color=mix(color,leds*(.63+.14*cos(height*1.62)),night);
         }
         if(side.y>.92 && height<10. && vFogDepth<600.){
           float occlusion=raised(vec2(1.45,0.),0.)+raised(vec2(-1.45,0.),0.)+

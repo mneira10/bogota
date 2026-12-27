@@ -21,21 +21,30 @@ async function read(path: string) {
 
 export async function loadWorld(canvas: HTMLCanvasElement) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
-  const [heights, buildings, trees, streetData, texture] = await Promise.all([
+  const [heights, buildings, trees, streetData, skyline, texture] = await Promise.all([
     read('elevation.bin'),
     read('buildings.bin'),
     read('trees.bin'),
     read('streets.bin'),
+    read('skyline.bin'),
     new THREE.TextureLoader().loadAsync('/world/ground.webp'),
   ])
   const ground = makeElevation(heights)
+  const worker = new Worker(new URL('./blocks.worker.ts', import.meta.url), { type: 'module' })
+  worker.postMessage({ heights }, [heights])
   const scene = new THREE.Scene()
   const streets = new Streets(streetData, clearRunway)
   const camera = new THREE.PerspectiveCamera(52, 1, 0.65, 32000)
   const sky = createSky(scene)
   scene.add(makeTerrain(ground, texture))
-  const city = createCity(scene, ground, buildings, trees, (x, z) =>
-    clearRunway(x, z, 15) ? -100 : streets.clearance(x, z),
+  const city = createCity(
+    scene,
+    ground,
+    buildings,
+    trees,
+    (x, z) => (clearRunway(x, z, 15) ? -100 : streets.clearance(x, z)),
+    skyline,
+    worker,
   )
   const airport = createAirport(scene, ground)
   const roads = createRoads(scene, streets, ground)
@@ -57,6 +66,7 @@ export async function loadWorld(canvas: HTMLCanvasElement) {
   const orbit = new THREE.Euler(0, 0, 0, 'YXZ')
   const look = { yaw: 0, pitch: 0, dragging: false }
   let offset = -0.145
+  let chasePitch = 0
   let timeSampled = 0,
     frames = 0
   function fly(flight: Flight, dt: number, time: number, ready: boolean, view: number) {
@@ -81,7 +91,12 @@ export async function loadWorld(canvas: HTMLCanvasElement) {
     const angle = Math.atan2(360, Math.max(remaining, 610))
     const elevation = view === 2 ? 0 : view === 1 ? 0.44 : 0.26 + arrival * (angle - 0.08)
     const follow = view === 2 ? 1 : 0.64
-    const inclination = (flight.onGround ? 0 : pitch * follow + loopAngle) + look.pitch
+    // Damp the small pitch corrections at the edge of a rooftop in chase
+    // views. Pilot view and the aerobatic loop stay locked to the aircraft.
+    if (flight.elapsed <= dt || flight.onGround) chasePitch = flight.onGround ? 0 : pitch
+    else chasePitch = approach(chasePitch, pitch, 5.5, dt)
+    const inclination =
+      (flight.onGround ? 0 : (view === 2 ? pitch : chasePitch) * follow + loopAngle) + look.pitch
     orbit.set(inclination - elevation, -heading - offset - look.yaw, -bank * 0.14, 'YXZ')
     const framing = Math.max(1, 1.08 / camera.aspect ** 0.62)
     const distance = view === 2 ? -2 : (view === 1 ? 32 : 19.5) * framing

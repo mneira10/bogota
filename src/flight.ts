@@ -41,6 +41,9 @@ export class Flight {
   private loopRadius = 0
   private loopBase = 0
   private returning = false
+  private pitchRate = 0
+  private forward = 1
+  private guidance = 0
   assistance = ''
 
   reset(site?: Site, ground?: Ground) {
@@ -205,6 +208,72 @@ export class Flight {
     }
   }
 
+  // Follow an uphill envelope before reaching the obstacle. Its angle is
+  // shallower than the available climb, leaving room to round off both ends.
+  // The controller commands pitch only. No roof sample can change altitude.
+  private clearance(surface: Surface, turnRate: number, dt: number) {
+    const dx = Math.sin(this.heading),
+      dz = -Math.cos(this.heading)
+    const lead = 1.68 * this.speed
+    const response = 0.95 * this.speed
+    let demand = -Infinity
+    let pace = 1
+    let stoppingDistance = Infinity
+    const check = (d: number, x: number, z: number) => {
+      const roof = surface.obstacle(x, z)
+      const floor = Math.max(surface.ground(x, z) + 42, roof + 26)
+      const rise = floor - this.y
+      demand = Math.max(demand, rise - 0.35 * Math.max(0, d - lead))
+      // A sharp turn can reveal a wall too close to clear at normal speed.
+      // Trade forward progress for time to climb, then ease back up to speed.
+      if (roof > this.y - 7) stoppingDistance = Math.min(stoppingDistance, d)
+      if (rise > 12) {
+        const recovery = this.speed * Math.max(0, 0.48 - this.pitch)
+        pace = Math.min(pace, (0.49 * Math.max(0, d - 12)) / (rise - 12 + recovery))
+      }
+    }
+    for (let d = 0; d <= 1320; d += d < 144 ? 6 : 12) {
+      const x = this.x + d * dx,
+        z = this.z + d * dz
+      check(d, x, z)
+      if (d <= 144) {
+        check(d, x + dz * 6, z - dx * 6)
+        check(d, x - dz * 6, z + dx * 6)
+      }
+      if (d > 0 && d <= 240 && Math.abs(turnRate) > 0.012) {
+        const a = (turnRate * d) / this.speed
+        if (Math.abs(a) < 1.85) {
+          const r = this.speed / turnRate
+          check(
+            d,
+            this.x + r * (Math.cos(this.heading) - Math.cos(this.heading + a)),
+            this.z + r * (Math.sin(this.heading) - Math.sin(this.heading + a)),
+          )
+        }
+      }
+    }
+    this.forward = approach(this.forward, pace, pace < this.forward ? 3.6 : 1.55, dt)
+    // Reserve the last sample interval for the nose on a point-blank turn.
+    this.forward = Math.min(this.forward, clamp((stoppingDistance - 6) / (this.speed * 0.36), 0, 1))
+    return clamp(Math.atan2(demand, response), -0.65, 0.57)
+  }
+
+  private clearLoop(surface: Surface) {
+    // A fixed-radius loop also sweeps behind the pilot. Check the lower
+    // semicircle before committing, so the loop never needs a height reset.
+    for (let i = -20; i <= 20; i++) {
+      const angle = (i * Math.PI) / 40
+      const d = this.loopRadius * Math.sin(angle)
+      const y = this.y + this.loopRadius * (1 - Math.cos(angle))
+      for (const side of [-6, 0, 6]) {
+        const x = this.x + d * Math.sin(this.heading) + side * Math.cos(this.heading)
+        const z = this.z - d * Math.cos(this.heading) + side * Math.sin(this.heading)
+        if (y < Math.max(surface.obstacle(x, z) + 9, surface.ground(x, z) + 12)) return false
+      }
+    }
+    return true
+  }
+
   loop() {
     if (this.loopTime >= 0 || this.returning || this.runwayMode) return
     this.loopTime = 0
@@ -224,20 +293,37 @@ export class Flight {
     this.throttle = clamp(this.throttle + input.power * dt * 0.36, 0, 1)
     if (!this.runwayMode) this.captureApproach(surface)
     if (this.runwayMode) {
+      this.pitchRate = this.guidance = 0
+      this.forward = 1
       this.followRunway(dt, input, surface.ground)
       return
     }
     const home = Math.atan2(-this.x, this.z) - this.heading
     const error = Math.atan2(Math.sin(home), Math.cos(home))
     const turn = this.returning ? clamp(error * 2, -1, 1) : input.turn
+    if (this.loopTime === 0 && !this.clearLoop(surface)) {
+      this.loopTime = -1
+      this.guidance = 1
+    }
     const looping = this.loopTime >= 0
     this.bank = approach(this.bank, looping ? 0 : turn * 1.03, 3.5, dt)
-    this.pitch = approach(this.pitch, looping ? 0 : input.climb * 0.54, 3.3, dt)
+    const turnRate = looping ? 0 : (10 * Math.tan(this.bank)) / this.speed
+    this.heading += turnRate * dt
+    const pilot = looping ? 0 : input.climb * 0.54
+    const required = looping ? -0.65 : this.clearance(surface, turnRate, dt)
+    const target = Math.max(pilot, required)
+    // Limit both onset and release. In particular, holding dive through the
+    // crest shouldn't jerk the camera down as the last roof cell drops out.
+    this.guidance = required > pilot + 0.007 ? 1.05 : Math.max(0, this.guidance - dt)
+    if (this.guidance > 0 && !this.returning) this.assistance = 'Clearance assist'
+    const rate = this.guidance > 0 ? 0.58 : 1.8
+    const command = clamp((target - this.pitch) * 4.3, -rate, rate)
+    this.pitchRate = approach(this.pitchRate, command, 11, dt)
+    this.pitch += this.pitchRate * dt
     this.speed = approach(this.speed, 24 + this.throttle * 40 - this.pitch * 13, 0.85, dt)
-    if (!looping) this.heading += ((10 * Math.tan(this.bank)) / this.speed) * dt
     const dx = Math.sin(this.heading),
       dz = -Math.cos(this.heading)
-    let travel = this.speed * dt * Math.cos(this.pitch)
+    let travel = this.speed * dt * Math.cos(this.pitch) * this.forward
     if (looping) {
       const last = this.loopAngle
       this.loopTime += dt
@@ -253,21 +339,7 @@ export class Flight {
     }
     this.x += dx * travel
     this.z += dz * travel
-    this.distance += this.speed * dt
-    // Look ahead so a gentle pull-up starts before reaching a steep ridge or tower.
-    let floor = -Infinity
-    for (let d = 0; d <= 180; d += 12) {
-      const x = this.x + dx * d,
-        z = this.z + dz * d
-      floor = Math.max(floor, surface.ground(x, z) + 42 - d * 0.48, surface.obstacle(x, z) + 22 - d * 0.64)
-    }
-    if (this.y < floor) {
-      if (!this.returning) this.assistance = 'Clearance assist'
-      this.y = Math.max(this.y, floor - 12, approach(this.y, floor, 3, dt))
-      this.pitch = Math.max(this.pitch, Math.min(0.45, (floor - this.y) / 22))
-      if (looping)
-        this.loopBase += this.y - (this.loopBase + (1 - Math.cos(this.loopAngle)) * this.loopRadius)
-    }
+    this.distance += looping ? this.speed * dt : Math.hypot(travel, this.speed * dt * Math.sin(this.pitch))
     this.y = Math.min(this.y, 5100)
     if (this.y >= 5100) this.pitch = Math.min(0, this.pitch)
   }

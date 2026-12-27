@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { type Ground, type Site, sites, footprintOf } from './geography.ts'
+import { createDistricts, blockAt } from './blocks.ts'
 import { createLandmark } from './landmarks.ts'
 import {
   tower,
@@ -30,6 +31,7 @@ const matrix = new THREE.Matrix4()
 const color = new THREE.Color()
 const scale = new THREE.Vector3()
 type Batch = {
+  key: number
   x: number
   z: number
   mesh: THREE.InstancedMesh
@@ -106,11 +108,13 @@ function fitLot(x: number, z: number, w: number, d: number, angle: number, clear
 
 // Share six packed floats per trunk / oriented footprint with a coarse
 // index. Pedestrian and car checks only visit the occupied 64 m cells.
-function collisionIndex(capacity: number) {
+function collisionIndex(capacity: number, replaced: (key: number) => boolean) {
+  const tile = new Int32Array(capacity)
   const shapes = new Float32Array(capacity * 6)
   const cells = new Map<number, number[]>()
   let n = 0
-  function add(x: number, z: number, w: number, d: number, angle: number) {
+  function add(x: number, z: number, w: number, d: number, angle: number, key = 30000) {
+    tile[n / 6] = key
     const c = Math.cos(angle),
       s = Math.sin(angle)
     const a = Math.abs(c) * w + Math.abs(s) * d
@@ -136,6 +140,7 @@ function collisionIndex(capacity: number) {
         const bucket = cells.get(i * 1024 + j)
         if (!bucket) continue
         for (const k of bucket) {
+          if (replaced(tile[k / 6])) continue
           const dx = x - shapes[k],
             dz = z - shapes[k + 1],
             c = shapes[k + 4],
@@ -208,9 +213,10 @@ export function createCity(
   buildings: ArrayBuffer,
   trees: ArrayBuffer,
   streetClearance: Clearance = () => Infinity,
+  skyline?: ArrayBuffer,
+  worker?: Worker,
 ) {
   const appearance = materials()
-  const collisions = collisionIndex(buildings.byteLength / 8 + trees.byteLength / 4)
   const batches: Batch[] = []
   const obstacles = new Map<number, number>()
   function mark(x: number, z: number, y: number, r: number) {
@@ -222,6 +228,13 @@ export function createCity(
     }
   }
 
+  const districts = skyline
+    ? createDistricts(scene, ground, appearance.walls, skyline, mark, undefined, worker)
+    : undefined
+  const collisions = collisionIndex(
+    buildings.byteLength / 8 + trees.byteLength / 4,
+    (id) => districts?.replaces(id) ?? false,
+  )
   function addBatches(data: ArrayBuffer, isTree: boolean) {
     const groups = new Map<number, number[]>()
     const words = new Int16Array(data),
@@ -241,10 +254,9 @@ export function createCity(
         )
       )
         continue
-      const key =
-        Math.floor(x / tileSize) * 100 +
-        Math.floor(z / tileSize) +
-        (!isTree && bytes[i * 2 + 7] > 5 ? 10000 : 0)
+      const key = isTree
+        ? Math.floor(x / tileSize) * 100 + Math.floor(z / tileSize)
+        : blockAt(x, z) + (bytes[i * 2 + 7] >= 5 ? 10000 : 0)
       if (!groups.has(key)) groups.set(key, [])
       groups.get(key)!.push(i)
     }
@@ -289,8 +301,8 @@ export function createCity(
             .scale(scale.set(w, h + 5, d))
             .setPosition(x, y - 5, z)
           color.set(palette[hash % palette.length])
-          collisions.add(x, z, w * 0.5, d * 0.5, angle)
-          if (h > 17) mark(x, z, y + h + 3, Math.max(w, d) * 0.56)
+          collisions.add(x, z, w * 0.5, d * 0.5, angle, key)
+          if (!districts && h > 17) mark(x, z, y + h + 3, Math.max(w, d) * 0.56)
         }
         mesh.setMatrixAt(mesh.count, matrix)
         mesh.setColorAt(mesh.count++, color)
@@ -299,7 +311,7 @@ export function createCity(
       const x = (Math.floor(words[entries[0]] / tileSize) + 0.5) * tileSize
       const z = (Math.floor(words[entries[0] + 1] / tileSize) + 0.5) * tileSize
       mesh.computeBoundingSphere()
-      batches.push({ mesh, x, z, range, tileSize, isTree })
+      batches.push({ key, mesh, x, z, range, tileSize, isTree })
       scene.add(mesh)
     }
   }
@@ -313,7 +325,7 @@ export function createCity(
     mesh.material.dispose()
     const { sample, heights, width, depth } = landmarkSurface(site, mesh.geometry)
     const church = ['usaquen', 'monserrate', 'guadalupe', 'bolivar', 'lourdes', 'templo'].includes(site.id)
-    mesh.material = appearance.landmark(heights, width, depth, church)
+    mesh.material = appearance.landmark(heights, width, depth, church, site.id === 'colpatria')
     const y = ground(site.x, site.z)
     g.position.set(site.x, y, site.z)
     g.rotation.y = site.rotation
@@ -340,7 +352,7 @@ export function createCity(
       return ground(x, z) + (Number.isFinite(h) ? h : 0)
     },
     blocked(x: number, z: number, radius = 0.3) {
-      if (collisions.blocked(x, z, radius)) return true
+      if (collisions.blocked(x, z, radius) || districts?.blocked(x, z, radius)) return true
       const site = landmarkAt(x, z, radius)
       if (!site) return false
       return (
@@ -352,6 +364,7 @@ export function createCity(
       )
     },
     update(x: number, z: number, lighting?: CityLight, streetLevel = false) {
+      districts?.update(x, z)
       if (lighting) {
         appearance.update(lighting)
         shadows(x, z, lighting, streetLevel)
@@ -360,7 +373,8 @@ export function createCity(
         const dx = Math.abs(x - batch.x),
           dz = Math.abs(z - batch.z)
         const mesh = batch.mesh
-        mesh.visible = dx * dx + dz * dz < batch.range ** 2
+        mesh.visible =
+          dx * dx + dz * dz < batch.range ** 2 && (batch.isTree || !districts?.replaces(batch.key))
         if (!mesh.visible) continue
         const nearby = Math.max(dx, dz) - batch.tileSize * 0.5
         mesh.geometry = batch.isTree

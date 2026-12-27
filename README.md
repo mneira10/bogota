@@ -46,7 +46,7 @@ Use the clock to preview any time, including sunset and night. Selecting a time 
 
 Select **El Dorado** or **Fly** for a runway start. Hold the up arrow or + for throttle and lift the nose with W or the stick at 94 km/h. The assisted landing starts on final for 14R. Leave the controls neutral to follow it to touchdown, then hold the down arrow or − to brake. Pull up or add full power on approach to go around. Both ends of both runways also accept a low, aligned approach from free flight at half throttle or less.
 
-Clearance assist lifts the plane over obstacles. It turns back toward the city at the edge of the play area, which spans 22 km east to west and 22.75 km north to south.
+Clearance assist looks ahead along the flight path and into turns. It rounds off the climb above a roof and slows forward travel on a very late approach. If a loop would intersect a building, it stays in normal flight. The plane turns back toward the city at the edge of the play area, which spans 22 km east to west and 22.75 km north to south.
 
 Open the map with **M** or tap the minimap. Choose **North** to fly toward North Point, Templo de Bogotá, Unicentro, Plaza de Usaquén, Parque de la 93 or Basílica de Lourdes. The **West** filter includes El Dorado airport, the Simón Bolívar park lake, Biblioteca Virgilio Barco, the Salitre Mágico Ferris wheel, El Campín stadium and the nearby concert arena. **Central** covers the original downtown sights and the two hilltop sanctuaries. Tap a pin or its name to start nearby in the current mode. For locations high on the hills, the taxi starts on the nearest suitable road. On foot you can start on the landmark grounds.
 
@@ -54,6 +54,7 @@ Open the map with **M** or tap the minimap. Choose **North** to fly toward North
 
 - `src/geography.ts` defines the shared coordinate system, landmarks and terrain sampler. One unit is one metre. X points east, Z south and Y up, with a horizontal origin at 4.63° N, 74.1° W.
 - `src/city.ts`, `src/terrain.ts`, `src/landmarks.ts` and `src/sky.ts` render the world. The building and tree batches are culled by distance and view.
+- `src/blocks.ts` and `src/blocks.worker.ts` extrude cadastral footprints, triangulate roofs with courtyard openings and add nearby architectural details. The full skyline is available to the flight controller at startup. Street meshes stream by neighborhood, with simpler buildings covering distant areas and network failures.
 - `src/flight.ts`, `src/runway.ts` and `src/airport.ts` handle the aircraft, runway geometry and assisted approaches.
 - `src/streets.ts` indexes roads and junctions. `src/roads.ts` renders nearby streets, sidewalks and lamps. `src/traffic.ts` moves cars and buses along connected segments.
 - `src/explore.ts` handles driving, parking and walking. The taxi uses lane alignment and following assistance. Buildings and trees have approximate collision bounds. Traffic is decorative at crossings. Bridges and tunnels share a single terrain surface.
@@ -69,9 +70,12 @@ python scripts/terrain.py /path/to/scratch
 python scripts/buildings.py /path/to/scratch
 python scripts/city.py /path/to/scratch
 python scripts/roads.py /path/to/scratch
+python scripts/volumes.py /path/to/scratch
 ```
 
-The terrain script fetches Mapzen tiles. The buildings script extracts floor counts and oriented bounds. The city script samples one representative building per grid cell, draws the ground and map, and places trees. The roads script simplifies OSM streets, preserves junctions and encodes road names, approximate widths, directions and busways. The resulting shapes, heights and terrain are approximate. This is a game, unsuitable for real navigation.
+The terrain script fetches Mapzen tiles. The buildings script extracts floor counts and oriented bounds. The city script samples one representative building per grid cell, draws the ground and map, and places trees. The roads script simplifies OSM streets, preserves junctions and encodes road names, approximate widths, directions and busways. The volumes script reads the same cadastral source and the finished street network. Run it from the repository root with Node available. It trims street and landmark clearances, simplifies the outlines to half-metre coordinates and groups parts by floor count. Each 768 m tile retains courtyard holes and separate roof levels. Five-storey and taller parts ship in `skyline.bin`. Nine adjacent low-rise tiles share one gzip-compressed file in `blocks/`.
+
+The shapes, heights and terrain are approximate. The façade materials, rooftop fittings, balconies and lighting are artistic interpretations. The downtown models use the [196 m height for Torre Colpatria](https://visitbogota.co/es/que-hacer-en-bogota/cultura/torre-colpatria) and the [216 m and 167 m heights for BD Bacatá](https://www.skyscrapercenter.com/complex/637). This is a game, unsuitable for real navigation.
 
 ## Credits
 

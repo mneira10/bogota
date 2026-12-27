@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import * as THREE from 'three'
 import { createCity } from '../src/city.ts'
 import { Explorer } from '../src/explore.ts'
+import { Flight } from '../src/flight.ts'
 import { makeElevation, sites } from '../src/geography.ts'
 import { clearRunway } from '../src/runway.ts'
 import { along, distanceTo, Streets } from '../src/streets.ts'
@@ -12,8 +13,13 @@ import { Traffic } from '../src/traffic.ts'
 const read = (name) => readFileSync('public/world/' + name + '.bin').buffer
 const streets = new Streets(read('streets'), clearRunway)
 const ground = makeElevation(read('elevation'))
-const city = createCity(new THREE.Scene(), ground, read('buildings'), read('trees'), (x, z) =>
-  clearRunway(x, z, 15) ? -100 : streets.clearance(x, z),
+const city = createCity(
+  new THREE.Scene(),
+  ground,
+  read('buildings'),
+  read('trees'),
+  (x, z) => (clearRunway(x, z, 15) ? -100 : streets.clearance(x, z)),
+  read('skyline'),
 )
 const world = { ...city, ground, streets }
 const travel = (p, seconds, input = {}, map = world) => {
@@ -35,6 +41,23 @@ test('street network connects roads and busways without entering the airport str
   assert.equal(next.road.name, start.name)
   const p = along(start, start.length)
   assert.ok(distanceTo(next.road, p.x, p.z) < 0.01)
+})
+
+test('holding a dive on every map approach clears the skyline without a jump', () => {
+  for (const site of sites) {
+    const plane = new Flight()
+    plane.reset(site, ground)
+    let closest = Infinity
+    for (let i = 0; i < 60 * 30; i++) {
+      const y = plane.y
+      plane.step(1 / 30, { turn: 0, climb: -1, power: 0 }, world)
+      const { x, z } = plane
+      closest = Math.min(closest, Math.hypot(x - site.x, z - site.z))
+      assert.ok(plane.y - Math.max(ground(x, z), city.obstacle(x, z)) > 23, site.id)
+      assert.ok(Math.abs(plane.y - y) <= plane.speed / 30, site.id)
+    }
+    assert.ok(closest < 5, site.id)
+  }
 })
 
 test('all map destinations have clear taxi and pedestrian starts', () => {

@@ -86,3 +86,60 @@ test('world data has complete records and relief between El Campín and Monserra
     assert.ok(file.length / stride > 100_000)
   }
 })
+
+test('a tower triggers a gradual pull-up and release with no altitude or pitch step', () => {
+  const tower = { ...surface, obstacle: (_x, z) => (z <= 0 && z >= -48 ? 2793 : 0) }
+  for (const fps of [30, 60, 120]) {
+    for (const [z, climb] of [
+      [800, 0],
+      [75, 0],
+      [8, -1],
+    ]) {
+      const f = new Flight()
+      Object.assign(f, { x: 0, z, y: 2620, heading: 0, pitch: climb * 0.5 })
+      let start,
+        low = Infinity
+      for (let i = 0; i < fps * 32; i++) {
+        const y = f.y,
+          pitch = f.pitch
+        f.step(1 / fps, { turn: 0, climb, power: 0 }, tower)
+        if (f.assistance) start ??= f.z
+        assert.ok(Math.abs(f.y - y) <= f.speed / fps + 0.00001, 'vertical motion never teleports')
+        assert.ok(Math.abs(f.pitch - pitch) * fps < 0.61, 'pitch rate bounded through recovery')
+        assert.ok(f.y > tower.ground(f.x, f.z))
+        if (tower.obstacle(f.x, f.z)) low = Math.min(low, f.y - 2793)
+      }
+      assert.ok(low > 14 && low < 36, 'passes over the roof')
+      if (z === 800) assert.ok(start > 500 && start < 760)
+      assert.ok(f.z < -100 && Math.abs(f.pitch) < 0.01)
+      if (!climb) assert.equal(f.assistance, '')
+    }
+  }
+})
+
+test('a sudden obstacle during a bank trades forward speed for climb time', () => {
+  const f = new Flight()
+  Object.assign(f, { x: 0, z: 0, y: 2620, heading: 0, speed: 64, throttle: 1 })
+  const city = { ...surface, obstacle: (x, z) => (x >= 27 && x <= 117 && z < -55 && z > -200 ? 2810 : 0) }
+  let over = false
+  for (let i = 0; i < 60 * 27; i++) {
+    const y = f.y
+    f.step(1 / 60, { turn: i < 125 ? 1 : 0, climb: 0, power: 0 }, city)
+    assert.ok(Math.abs(y - f.y) < 0.65)
+    const roof = city.obstacle(f.x, f.z)
+    assert.ok(f.y > roof)
+    if (roof) over = true
+  }
+  assert.ok(over && f.z < -210)
+})
+
+test('a blocked loop is declined before inversion and a clear path stays level', () => {
+  const f = new Flight()
+  Object.assign(f, { x: 0, z: 0, y: 2620, heading: 0 })
+  const rear = { ...surface, obstacle: (x, z) => (z > 22 && z < 45 ? 2780 : 0) }
+  f.loop()
+  fly(f, 4, {}, rear)
+  assert.equal(f.loopAngle, 0)
+  assert.equal(f.y, 2620)
+  assert.ok(f.z < -190)
+})
