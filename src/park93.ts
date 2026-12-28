@@ -216,7 +216,7 @@ function speedLimit(s: Site, x: number, z: number) {
   }
 }
 
-export function parque93(s: Site) {
+export function parque93(s: Site, tree = planeTree) {
   // Keep the long sightline through the main lawn and the cross path at
   // its eastern end. Broad walks shade both sides of the block.
   s.box(0, -0.45, 0, 173, 0.66, 80, 0xbfae94)
@@ -233,10 +233,10 @@ export function parque93(s: Site) {
   s.box(-52, 0.248, 0, 16, 0.106, 20, 0xc6b597)
   s.box(45, 0.244, 0, 19, 0.105, 20, 0xd1bb9c)
   for (const x of signs) speedLimit(s, x, 38.9)
-  for (const [x, z, h] of groves) planeTree(s, x, z, h, 0.26)
+  for (const [x, z, h] of groves) tree(s, x, z, h, 0.26)
   for (const [x, z, h] of avenue) {
     s.box(x, 0.19, z, 3.25, 0.035, 2.25, 0x544636)
-    planeTree(s, x, z, h, 0.24)
+    tree(s, x, z, h, 0.24)
   }
   for (const [x, z, h] of palms) palm(s, x, z, h)
   for (const [x, z] of beds) border(s, x, z)

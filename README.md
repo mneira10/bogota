@@ -2,6 +2,14 @@
 
 Explore Bogotá in a yellow prop plane, drive a taxi along Avenida Calle 26, or step out and walk around Plaza de Usaquén. The map offers 18 landmark starts in all three modes. Discoveries are saved locally on the device.
 
+## Isometric Bogotá
+
+[Explore Parque de la 93](https://bogota-flight.vercel.app/isometry) on a separate illustrated map. Drag to pan, pinch or scroll to zoom, and use the curved arrows to turn the neighborhood a quarter turn. Tap the target to return to the opening view. On a keyboard, use the arrow keys, + and −, Q and E, and Home.
+
+The map covers a 500 m square aligned with Calle 93A. It shares the simulator’s street geometry, local terrain, cadastral buildings, park layout and modeled façades. Rooftop equipment, plants, people and vehicles are artistic interpretations. See the [data credits](public/credits.html) for sources and licenses.
+
+Vite serves `/isometry` in development and preview and builds `dist/isometry/index.html` alongside the simulator. `build/neighborhood.mjs` extracts the local data from `public/world` at build time. Restart the dev server after regenerating those files. The orthographic renderer in `src/isometry` caches the sunlight and a view of the entire neighborhood, then redraws fine detail after each gesture.
+
 ## Run
 
 Use Node.js 24 or newer and a WebGL 2 browser.

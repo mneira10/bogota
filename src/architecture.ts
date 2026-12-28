@@ -15,7 +15,7 @@ export type CityLight = {
 
 // All shop names share one little alpha atlas. The rest of the masonry,
 // windows and roof detail is calculated in metres in the façade shader.
-function shopAtlas() {
+export function shopAtlas() {
   if (typeof document === 'undefined') return null
   const canvas = document.createElement('canvas')
   canvas.width = 512
