@@ -1,4 +1,4 @@
-import type { Ground, Site } from './geography.ts'
+import type { Ground, Destination } from './geography.ts'
 import { directions, finalDistance, halfWidth, runways, runwayHeight, type Runway } from './runway.ts'
 
 export const radians = Math.PI / 180
@@ -30,7 +30,7 @@ export class Flight {
   distance = 0
   elapsed = 0
   loopAngle = 0
-  destination?: Site
+  destination?: Destination
   approachDistance = 0
   runwayMode: RunwayMode | null = null
   onGround = false
@@ -46,7 +46,7 @@ export class Flight {
   private guidance = 0
   assistance = ''
 
-  reset(site?: Site, ground?: Ground) {
+  reset(site?: Destination, ground?: Ground) {
     Object.assign(this, new Flight())
     if (site && ground) {
       this.destination = site
@@ -54,7 +54,10 @@ export class Flight {
       this.approachDistance = site.approachDistance ?? 1400
       this.x = site.x - Math.sin(this.heading) * this.approachDistance
       this.z = site.z + Math.cos(this.heading) * this.approachDistance
-      this.y = Math.max(ground(this.x, this.z) + 360, ground(site.x, site.z) + site.height + 120)
+      this.y = Math.max(
+        ground(this.x, this.z) + (site.approachHeight ?? 360),
+        ground(site.x, site.z) + site.height + 120,
+      )
     }
   }
 

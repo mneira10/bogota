@@ -144,8 +144,10 @@ function laneOffset(v: Vehicle) {
   return v.road.oneWay ? 0 : v.dir * v.road.half * 0.47
 }
 
-function place(v: Vehicle, dt?: number) {
-  const lane = laneOffset(v)
+type Lane = (road: Street, d: number, offset: number) => number
+function place(v: Vehicle, adjust?: Lane, dt?: number) {
+  const original = laneOffset(v)
+  const lane = adjust?.(v.road, v.d, original) ?? original
   v.offset = dt === undefined ? lane : approach(v.offset, lane, 4, dt)
   const point = along(v.road, v.d, v.offset)
   v.x = point.x
@@ -153,6 +155,10 @@ function place(v: Vehicle, dt?: number) {
 }
 
 export class Traffic {
+  private adjust?: Lane
+  constructor(adjust?: Lane) {
+    this.adjust = adjust
+  }
   vehicles: Vehicle[] = []
   private lastX = Infinity
   private lastZ = Infinity
@@ -208,7 +214,7 @@ export class Traffic {
           z: 0,
           heading: Math.atan2(road.dx * dir, -road.dz * dir),
         }
-        place(v)
+        place(v, this.adjust)
         if (occupied.get(road.id)?.some((other) => Math.abs(d - other.d) < spacing * 0.62)) continue
         if (Math.hypot(v.x - x, v.z - z) < (road.bus ? 14 : 11)) continue
         this.vehicles.push(v)
@@ -306,15 +312,15 @@ export class Traffic {
       }
       const angle = Math.atan2(v.road.dx * v.dir, -v.road.dz * v.dir) - v.heading
       v.heading += Math.atan2(Math.sin(angle), Math.cos(angle)) * (1 - Math.exp(-dt * 9))
-      place(v, dt)
+      place(v, this.adjust, dt)
       this.vehicles[n++] = v
     }
     this.vehicles.length = n
   }
 }
 
-export function createTraffic(scene: THREE.Scene, streets: Streets, ground: Ground) {
-  const traffic = new Traffic()
+export function createTraffic(scene: THREE.Scene, streets: Streets, ground: Ground, adjust?: Lane) {
+  const traffic = new Traffic(adjust)
   const batches = Array.from({ length: bus + 1 }, (_, type) => {
     const { geometry, material } = vehicleModel(type)
     const batch = new THREE.InstancedMesh(geometry, material, 600)

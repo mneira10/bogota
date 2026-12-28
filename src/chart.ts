@@ -1,11 +1,18 @@
-import { sites, mapRadius, type Region, type Site } from './geography.ts'
+import { destinations, mapRadius, type Region, type Destination } from './geography.ts'
 
 export type Filter = Region | 'All'
 type Position = { x: number; z: number }
-export type Marker = { x: number; y: number; anchorX: number; anchorY: number; site: Site; number: number }
+export type Marker = {
+  x: number
+  y: number
+  anchorX: number
+  anchorY: number
+  site: Destination
+  number: number
+}
 
 export function chartLayout(aircraft: Position, filter: Filter, size: number) {
-  const visible = sites.filter((site) => filter === 'All' || site.region === filter)
+  const visible = destinations.filter((site) => filter === 'All' || site.region === filter)
   // The overview always includes the aircraft. Regional maps frame just their destinations.
   const extent: Position[] = filter === 'All' ? [...visible, aircraft] : visible
   const xs = extent.map((p) => p.x),
@@ -51,7 +58,7 @@ export function chartLayout(aircraft: Position, filter: Filter, size: number) {
         }
       }
     }
-    markers.push({ x, y, anchorX, anchorY, site, number: sites.indexOf(site) + 1 })
+    markers.push({ x, y, anchorX, anchorY, site, number: destinations.indexOf(site) + 1 })
   }
   return { markers, cx, cz, radius }
 }

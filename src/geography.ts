@@ -1,3 +1,4 @@
+import patches from './patches.json' with { type: 'json' }
 import type { LandmarkId } from './landmarks.ts'
 
 // Local Cartesian coordinates in metres. X east, Z south, Y above sea level.
@@ -253,6 +254,28 @@ export const sites: Site[] = [
   },
 ]
 
+// A street destination must not clear the surrounding buildings, level
+// terrain, or cut a hole in the traffic network like a modeled landmark.
+export type Destination = Omit<Site, 'id'> & { id: string; approachHeight?: number }
+const crossing = patches.find((p) => p.id === 'calle146')!
+export const destinations: Destination[] = [
+  ...sites,
+  {
+    id: crossing.id,
+    x: crossing.x,
+    z: crossing.z,
+    name: 'Calle 146 × Carrera 7',
+    region: 'North',
+    rotation: 0,
+    scale: 1,
+    height: 4,
+    footprint: [0, 0],
+    heading: 17,
+    approachDistance: 415,
+    approachHeight: 188,
+  },
+]
+
 // Use the same rotated footprint to level terrain, clear procedural buildings
 // and keep the aircraft above even the outer ends of a long terminal.
 export function footprintOf(site: Site) {
@@ -272,9 +295,15 @@ export function footprintOf(site: Site) {
 // Bounds fall on coarse grid lines so the detail mesh can replace complete
 // cells. The same triangle split is used by streets, foundations and movement.
 export const parkGrid = { west: 5504, north: -5440, size: 512, step: 4 }
+export const terrainCells = patches.flatMap((p) => (p.terrain ? [{ id: p.id, ...p.terrain }] : []))
+export const detailGrids = [parkGrid, ...terrainCells]
 export function gridSpacing(x0: number, z0: number, x1: number, z1: number) {
-  const { west, north, size, step } = parkGrid
-  return x1 >= west && x0 <= west + size && z1 >= north && z0 <= north + size ? step : cellSize
+  let spacing = cellSize
+  for (const { west, north, size, step } of detailGrids) {
+    if (x1 >= west && x0 <= west + size && z1 >= north && z0 <= north + size)
+      spacing = Math.min(spacing, step)
+  }
+  return spacing
 }
 
 export function interpolate(heights: Float32Array, stride: number, u: number, v: number) {
@@ -292,7 +321,11 @@ export function interpolate(heights: Float32Array, stride: number, u: number, v:
     : h11 + (1 - dx) * (h01 - h11) + (1 - dz) * (h10 - h11)
 }
 
-export function makeElevation(data: ArrayBuffer, survey?: ArrayBuffer) {
+export function makeElevation(
+  data: ArrayBuffer,
+  survey?: ArrayBuffer,
+  relief: (ArrayBuffer | undefined)[] = [],
+) {
   const raw = new Uint16Array(data)
   if (raw.length !== gridSize * gridSize) throw Error('Incomplete terrain')
   const heights = Float32Array.from(raw, (y) => y + Math.max(0, y - 2630) * 0.24)
@@ -320,24 +353,31 @@ export function makeElevation(data: ArrayBuffer, survey?: ArrayBuffer) {
       }
     }
   }
-  if (!survey) return ground
-  const { west, north, size, step } = parkGrid
-  const stride = size / step + 1
-  const samples = new Uint16Array(survey)
-  if (samples.length !== stride * stride) throw Error('Incomplete Parque 93 terrain')
-  const detail = Float32Array.from(samples, (cm, i) => {
-    const u = (i % stride) * step,
-      v = Math.floor(i / stride) * step
-    const edge = Math.min(u, size - u, v, size - v)
-    const t = Math.min(1, edge / 112)
-    const base = ground(west + u, north + v)
-    return base + (2500 + cm / 100 - base) * t * t * (3 - 2 * t)
+  const grids = [survey, ...relief].flatMap((buffer, i) => {
+    if (!buffer) return []
+    const { west, north, size, step } = detailGrids[i]
+    const stride = size / step + 1
+    const samples = new Uint16Array(buffer)
+    if (samples.length !== stride * stride) throw Error('Incomplete terrain grid')
+    const transition = i === 0 ? 112 : 256
+    const detail = Float32Array.from(samples, (cm, k) => {
+      const u = (k % stride) * step,
+        v = Math.floor(k / stride) * step
+      const edge = Math.min(u, size - u, v, size - v)
+      const t = Math.min(1, edge / transition)
+      const base = ground(west + u, north + v)
+      return base + (2500 + cm / 100 - base) * t * t * (3 - 2 * t)
+    })
+    return [{ west, north, size, step, detail, stride }]
   })
+  if (!grids.length) return ground
   return (x: number, z: number) => {
-    const u = x - west,
-      v = z - north
-    if (u <= 0 || v <= 0 || u >= size || v >= size) return ground(x, z)
-    return interpolate(detail, stride, u / step, v / step)
+    for (const { west, north, size, step, detail, stride } of grids) {
+      const u = x - west,
+        v = z - north
+      if (u > 0 && v > 0 && u < size && v < size) return interpolate(detail, stride, u / step, v / step)
+    }
+    return ground(x, z)
   }
 }
 export type Ground = ReturnType<typeof makeElevation>

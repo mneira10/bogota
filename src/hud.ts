@@ -32,7 +32,7 @@ import {
   Moon,
 } from 'lucide'
 import { chartLayout, type Filter, type Marker } from './chart.ts'
-import { mapRadius, shoreline, sites, type Site, regions } from './geography.ts'
+import { mapRadius, shoreline, destinations, type Destination, regions } from './geography.ts'
 import { radians, type Flight } from './flight.ts'
 import type { Mode, Explorer } from './explore.ts'
 import type { World } from './scene.ts'
@@ -149,7 +149,7 @@ export function setMode(mode: Mode) {
       .join('')
 }
 
-const lake = sites.find((s) => s.id === 'simon')!
+const lake = destinations.find((s) => s.id === 'simon')!
 const water = new Path2D()
 for (const [x, z] of shoreline) water.lineTo(lake.x + x, lake.z + z)
 water.closePath()
@@ -164,7 +164,7 @@ const plane = new Path2D(
 
 let filter: Filter = 'All'
 let markers: Marker[] = []
-let highlighted: Site | undefined
+let highlighted: Destination | undefined
 const pointer = new Path2D('M0 -17 L13 14 L0 8 L-13 14 Z')
 type LocalMap = { draw: ReturnType<typeof createMinimap>; diameter: number; location: Location }
 function drawMap(f: Flight | Explorer, visited: Set<string>, large: boolean, local?: LocalMap) {
@@ -197,7 +197,7 @@ function drawMap(f: Flight | Explorer, visited: Set<string>, large: boolean, loc
       radius,
       local.diameter,
       local.location,
-      player?.parked ? [...sites, player.parked] : sites,
+      player?.parked ? [...destinations, player.parked] : destinations,
     )
     if (player?.parked) {
       ctx.fillStyle = '#ffca35'
@@ -241,7 +241,8 @@ function drawMap(f: Flight | Explorer, visited: Set<string>, large: boolean, loc
       ctx.fill()
     }
   }
-  const pins = layout?.markers ?? sites.map((site) => ({ site, x: sx(site.x), y: sy(site.z), number: 0 }))
+  const pins =
+    layout?.markers ?? destinations.map((site) => ({ site, x: sx(site.x), y: sy(site.z), number: 0 }))
   for (const { site, x, y, number } of pins) {
     const focused = large && highlighted === site
     ctx.beginPath()
@@ -271,7 +272,11 @@ function drawMap(f: Flight | Explorer, visited: Set<string>, large: boolean, loc
   ctx.restore()
 }
 
-export function createHud(world: World, actor: () => Flight | Explorer, startAt: (site: Site) => void) {
+export function createHud(
+  world: World,
+  actor: () => Flight | Explorer,
+  startAt: (site: Destination) => void,
+) {
   const minimap = element('minimap')
   const caption = element('street')
   const street = element('street-name')
@@ -313,7 +318,7 @@ export function createHud(world: World, actor: () => Flight | Explorer, startAt:
   let visited = new Set<string>()
   try {
     const saved = JSON.parse(localStorage.getItem('bogota:visited') || '[]')
-    visited = new Set(sites.filter((s) => saved.includes(s.id)).map((s) => s.id))
+    visited = new Set(destinations.filter((s) => saved.includes(s.id)).map((s) => s.id))
   } catch {
     /* Storage may be disabled. */
   }
@@ -322,7 +327,7 @@ export function createHud(world: World, actor: () => Flight | Explorer, startAt:
     element('tape').append(tick)
     return tick
   })
-  const labels = sites.map((site, i) => {
+  const labels = destinations.map((site, i) => {
     const node = document.createElement('div')
     node.className = 'poi'
     node.innerHTML = '<div class="pin">' + site.name + '<span></span></div>'
@@ -340,7 +345,7 @@ export function createHud(world: World, actor: () => Flight | Explorer, startAt:
     const position = new Vector3(site.x, world.ground(site.x, site.z) + site.height * site.scale, site.z)
     return { node, site, position, btn, pin, distance: node.querySelector('span')! }
   })
-  function highlight(site?: Site) {
+  function highlight(site?: Destination) {
     if (highlighted === site) return
     highlighted = site
     for (const label of labels) label.btn.classList.toggle('highlight', label.site === site)
@@ -430,7 +435,7 @@ export function createHud(world: World, actor: () => Flight | Explorer, startAt:
         !visited.has(site.id)
       ) {
         visited.add(site.id)
-        toast('Discovered ' + site.name + ' · ' + visited.size + '/' + sites.length)
+        toast('Discovered ' + site.name + ' · ' + visited.size + '/' + destinations.length)
         pin.firstChild!.replaceWith(createElement(CircleCheck))
         label.btn.classList.add('seen')
         try {
@@ -448,6 +453,7 @@ export function createHud(world: World, actor: () => Flight | Explorer, startAt:
       const hide =
         v.z > 1 ||
         v.z < -1 ||
+        (explorer && d < 10) ||
         d > (explorer ? 800 : 5400) ||
         py < top ||
         py > innerHeight * 0.61 ||
@@ -474,7 +480,7 @@ export function createHud(world: World, actor: () => Flight | Explorer, startAt:
     }
     element('destinations').scrollTop = 0
     drawMap(actor(), visited, true)
-    element('found').textContent = visited.size + ' of ' + sites.length + ' discovered.'
+    element('found').textContent = visited.size + ' of ' + destinations.length + ' discovered.'
   }
   map.onload = () => {
     drawRadar()

@@ -1,6 +1,6 @@
 import { locateStreet, type Location } from './minimap.ts'
 import { approach, clamp, limit, northLimit, type Inputs } from './flight.ts'
-import type { Ground, Site } from './geography.ts'
+import type { Ground, Destination } from './geography.ts'
 import { along, deckHeight, distanceTo, project, type Streets, type Street } from './streets.ts'
 
 export type StreetMode = 'drive' | 'walk'
@@ -9,6 +9,7 @@ type Pose = { x: number; z: number; heading: number; deck?: number }
 type City = {
   streets: Streets
   safeSpeed?: (x: number, z: number, heading: number, deck: number) => number
+  surveyedSurface?: (x: number, z: number) => number | undefined
   surface: Ground
   ground: Ground
   blocked: (x: number, z: number, radius: number) => boolean
@@ -43,7 +44,7 @@ export class Explorer {
     return this.location.name
   }
   parked?: Pose
-  destination?: Site
+  destination?: Destination
   assistance = ''
   private sinceImpact = 1
   private nextSign = 0
@@ -54,7 +55,7 @@ export class Explorer {
     city: City,
     mode: StreetMode,
     location?: { x: number; z: number },
-    destination?: Site,
+    destination?: Destination,
     view?: 'calle93a',
   ) {
     const { x, z } = location ?? { x: 2394, z: 760 }
@@ -86,6 +87,11 @@ export class Explorer {
         this.x = x - 7 * Math.cos(destination.rotation) + 1.8 * Math.sin(destination.rotation)
         this.z = z + 7 * Math.sin(destination.rotation) + 1.8 * Math.cos(destination.rotation)
         this.heading = -destination.rotation
+      } else if (destination?.id === 'calle146') {
+        // West sidewalk of Séptima, facing the corner and the median.
+        this.x = x - 1
+        this.z = z - 32
+        this.heading = Math.PI - 0.2
       } else if (destination?.id === 'parque93') {
         // The shared restaurant view looks between the avenue trees. The
         // normal park start still faces down the promenade by the terrace.
@@ -153,7 +159,8 @@ export class Explorer {
   private locate(city: City) {
     const s = city.streets.nearest(this.x, this.z, 38, this.deck)
     this.location = locateStreet(city.streets, this, this.mode, this.streetName)
-    this.onRoad = city.streets.clearance(this.x, this.z) < 1.1
+    const survey = this.deck ? undefined : city.surveyedSurface?.(this.x, this.z)
+    this.onRoad = survey === undefined ? city.streets.clearance(this.x, this.z) < 1.1 : survey === 0
     this.lane = this.onRoad ? s : undefined
     this.nextSign = this.elapsed + 0.18
     this.y = (this.mode === 'walk' ? city.surface : city.ground)(this.x, this.z) + this.deck + 0.145

@@ -1,3 +1,4 @@
+import { slotCount } from './survey.ts'
 import { bridgeBuilder } from './bridges.ts'
 import { streetShade, streetLight } from './shadows.ts'
 import { drape, type StripPoint } from './drape.ts'
@@ -6,11 +7,12 @@ import { landscapeNoise } from './sky.ts'
 import type { Ground } from './geography.ts'
 import { along, deckHeight, type Street, type Streets } from './streets.ts'
 
-const roadMaterial = new THREE.ShaderMaterial({
+export const roadMaterial = new THREE.ShaderMaterial({
   side: THREE.DoubleSide,
   fog: true,
   uniforms: {
     ...streetLight,
+    surveyed: { value: Array.from({ length: slotCount }, () => new THREE.Vector3()) },
     ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
     grain: { value: landscapeNoise() },
     headlights: { value: new THREE.Vector4() },
@@ -45,6 +47,7 @@ const roadMaterial = new THREE.ShaderMaterial({
   varying vec2 approach;
   varying vec2 world;
   varying float elevation;
+  uniform vec3 surveyed[${slotCount}];
   uniform float night;
   uniform sampler2D grain;
   uniform vec3 sunTint;
@@ -56,6 +59,14 @@ const roadMaterial = new THREE.ShaderMaterial({
   }
   void main(){
     #include <logdepthbuf_fragment>
+    // Only replace ground strips after the corresponding survey is ready.
+    // Elevated spans and ramps keep their own geometry.
+    if(vLane.w<2.5 && approach.y> -1.5){
+      for(int i=0;i<${slotCount};i++){
+        vec2 d=abs(world-surveyed[i].xy);
+        if(max(d.x,d.y)<surveyed[i].z) discard;
+      }
+    }
     float crossRoad=vLane.x;
     // Street half-widths are quantized in 50 cm steps. Perspective
     // interpolation can otherwise toggle paint within a single triangle.
@@ -73,7 +84,21 @@ const roadMaterial = new THREE.ShaderMaterial({
     vec3 base=vec3(.094,.106,.12);
     vec3 asphalt=bus?mix(base,vec3(.141,.096,.084),paint):base;
     vec3 color=asphalt+noise+blocks*.012*detail;
-    if(x>w){
+    if(vLane.w>2.5){
+      // Surveyed asphalt, sidewalk, grass median, white/yellow paint, curb.
+      color=base+noise*.66+.017*blocks;
+      if(vLane.w>7.5) color=vec3(.46,.43,.37)+noise;
+      else if(vLane.w>5.5) color=(vLane.w>6.5?vec3(.87,.60,.11):vec3(.81,.80,.71))+noise;
+      else if(vLane.w>4.5){
+        float lawn=texture2D(grain,world*.071).g;
+        color=vec3(.126,.215,.055)*(.68+.64*lawn)+noise*.58;
+      }else if(vLane.w>3.5){
+        vec2 unit=mat2(.91,.415,-.415,.91)*world*vec2(1.6,2.4);
+        vec2 joint=abs(fract(unit)-.5);
+        float seam=smoothstep(.454,.497,max(joint.x,joint.y))*(1.-smoothstep(.08,.33,fwidth(unit.y)));
+        color=vec3(.43,.369,.30)*(.96-.31*seam+.084*hash(floor(unit)))+noise;
+      }
+    }else if(x>w){
       vec2 slab=abs(fract(world*.89)-.5);
       float seam=smoothstep(.47,.49,max(slab.x,slab.y));
       color=mix(vec3(.38,.34,.29),vec3(.255,.23,.2),seam*detail);
@@ -98,6 +123,7 @@ const roadMaterial = new THREE.ShaderMaterial({
     color=mix(base+noise+blocks*.012*detail,color,paint);
     float lampX=distance(crossRoad,w-.6);
     float pool=exp(-.016*(lampX*lampX+pow(abs(mod(t,36.)-18.),2.)));
+    if(vLane.w>2.5) pool=.16+.64*pow(texture2D(grain,world*.00018).a,3.);
     vec3 day=color*sunTint*(1.-streetShadow(vec3(world.x,elevation,world.y),vec3(0.,1.,0.))*vec3(.52,.48,.38));
     vec3 lit=color*(vec3(.105,.145,.23)+paint*pool*vec3(.85,.53,.25));
     vec2 delta=world-headlights.xy;
@@ -163,10 +189,13 @@ export function roadMesh(roads: Street[], ground: Ground, near: boolean, streets
         lanes.push(across, along, width, type)
         // Use distance along the centerline for both ends of a crossing.
         // The clearance fade varies across the road and would skew the stripes.
+        // Reserve -2 for elevated roads so their decks survive the survey mask.
         const crossing =
-          near && !s.bridge && !s.ramp && s.length > 24
-            ? Math.min(along - start.margin, s.length - along - finish.margin)
-            : -1
+          s.bridge || s.ramp
+            ? -2
+            : near && s.length > 24
+              ? Math.max(-1, Math.min(along - start.margin, s.length - along - finish.margin))
+              : -1
         junction.push(margin, crossing)
         if (i >= first + 2) indices.push(first, i - 1, i)
       }

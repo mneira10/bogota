@@ -1,7 +1,7 @@
 import { aerialShader } from './district.ts'
 import { streetShade, streetLight } from './shadows.ts'
 import * as THREE from 'three'
-import { type Ground, mapRadius, cellSize, gridSize, parkGrid } from './geography.ts'
+import { type Ground, mapRadius, cellSize, gridSize, detailGrids } from './geography.ts'
 import { landscapeNoise } from './sky.ts'
 
 // The baked roofs are only useful from altitude. At street level the same
@@ -64,7 +64,6 @@ export function makeTerrain(
   }
   const group = new THREE.Group()
   const normal = new THREE.Vector3()
-  const { west, north, size, step } = parkGrid
   function addPatch(g: THREE.PlaneGeometry, x: number, z: number, spacing: number) {
     const pos = g.attributes.position
     const colors = new Float32Array(pos.count * 3)
@@ -77,7 +76,9 @@ export function makeTerrain(
       g.attributes.uv.setXY(i, u / (2 * mapRadius) + 0.5, 0.5 - v / (2 * mapRadius))
       // Match the coarse shading at the edge of the survey.
       const stepSize =
-        u === west || u === west + size || v === north || v === north + size ? cellSize : spacing
+        i % stride === 0 || i % stride === stride - 1 || i < stride || i >= pos.count - stride
+          ? cellSize
+          : spacing
       const w = ground(u - stepSize, v),
         e = ground(u + stepSize, v)
       const n = ground(u, v - stepSize),
@@ -95,11 +96,18 @@ export function makeTerrain(
     g.computeBoundingSphere()
     group.add(new THREE.Mesh(g, material))
   }
+  for (const { west, north, size, step } of detailGrids) {
+    addPatch(new THREE.PlaneGeometry(size, size, size / step, size / step), west, north, step)
+  }
   const patch = new THREE.PlaneGeometry(2048, 2048, 32, 32)
   for (let x = -half; x < half; x += 2048) {
     for (let z = -half; z < half; z += 2048) {
       const g = patch.clone()
-      if (x <= west && west < x + 2048 && z <= north && north < z + 2048) {
+      // A survey can straddle several 2 km chunks.
+      const grids = detailGrids.filter(
+        ({ west, north, size }) => x < west + size && west < x + 2048 && z < north + size && north < z + 2048,
+      )
+      if (grids.length) {
         // Remove the coarse faces under the survey, including their depth
         // writes. A second overlapping terrain would hide the lower streets.
         const index = g.index!.array
@@ -108,11 +116,14 @@ export function makeTerrain(
           const cell = i / 6
           const u = x + (cell % 32) * cellSize,
             v = z + Math.floor(cell / 32) * cellSize
-          if (u < west || u >= west + size || v < north || v >= north + size)
+          if (
+            !grids.some(
+              ({ west, north, size }) => u >= west && u < west + size && v >= north && v < north + size,
+            )
+          )
             coarse.push(...index.subarray(i, i + 6))
         }
         g.setIndex(coarse)
-        addPatch(new THREE.PlaneGeometry(size, size, size / step, size / step), west, north, step)
       }
       addPatch(g, x, z, cellSize)
     }

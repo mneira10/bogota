@@ -12,7 +12,7 @@ import { createAircraft } from './aircraft.ts'
 import { createCity } from './city.ts'
 import { createSky } from './sky.ts'
 import { makeTerrain } from './terrain.ts'
-import { makeElevation } from './geography.ts'
+import { makeElevation, terrainCells } from './geography.ts'
 import { approach, Flight } from './flight.ts'
 
 async function read(path: string) {
@@ -28,7 +28,7 @@ export async function loadWorld(canvas: HTMLCanvasElement) {
     logarithmicDepthBuffer: true,
     powerPreference: 'high-performance',
   })
-  const [heights, buildings, trees, streetData, skyline, texture, survey] = await Promise.all([
+  const [heights, buildings, trees, streetData, skyline, texture, survey, relief] = await Promise.all([
     read('elevation.bin'),
     read('buildings.bin'),
     read('trees.bin'),
@@ -36,16 +36,24 @@ export async function loadWorld(canvas: HTMLCanvasElement) {
     read('skyline.bin'),
     new THREE.TextureLoader().loadAsync('/world/ground.webp'),
     read('north/ground93.bin').catch(() => undefined),
+    Promise.all(
+      terrainCells.map(({ id, revision }) =>
+        read('patches/' + id + '/terrain.bin?v=' + revision).catch(() => undefined),
+      ),
+    ),
   ])
-  const ground = makeElevation(heights, survey)
+  const ground = makeElevation(heights, survey, relief)
   const worker = new Worker(new URL('./blocks.worker.ts', import.meta.url), { type: 'module' })
-  worker.postMessage({ heights, survey }, survey ? [heights, survey] : [heights])
+  worker.postMessage(
+    { heights, survey, relief },
+    [heights, survey, ...relief].filter((b): b is ArrayBuffer => b !== undefined),
+  )
   const scene = new THREE.Scene()
   const streets = new Streets(streetData, clearRunway)
   const camera = new THREE.PerspectiveCamera(52, 1, 0.65, 32000)
   const sky = createSky(scene)
   const shade = createStreetShadows(renderer, scene)
-  const district = districtTextures()
+  const district = districtTextures(scene, ground)
   scene.add(makeTerrain(ground, texture, district.uniforms))
   const city = createCity(
     scene,
@@ -59,7 +67,7 @@ export async function loadWorld(canvas: HTMLCanvasElement) {
   )
   const airport = createAirport(scene, ground)
   const roads = createRoads(scene, streets, ground)
-  const traffic = createTraffic(scene, streets, ground)
+  const traffic = createTraffic(scene, streets, ground, district.lane)
   const taxi = createTaxi()
   scene.add(taxi.model)
   const aircraft = createAircraft()
@@ -237,7 +245,11 @@ export async function loadWorld(canvas: HTMLCanvasElement) {
     streets,
     safeSpeed: traffic.safeSpeed,
     blocked: city.blocked,
-    surface: city.surface,
+    surveyedSurface: district.surface,
+    surface(x: number, z: number) {
+      const layer = district.surface(x, z)
+      return city.surface(x, z) + (layer === 1 ? 0.12 : layer === 2 ? 0.135 : 0)
+    },
     obstacle: city.obstacle,
     look,
   }

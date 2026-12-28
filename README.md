@@ -1,6 +1,6 @@
 # Bogotá Flight Simulator
 
-Explore Bogotá in a yellow prop plane, drive a taxi along Avenida Calle 26, or step out and walk around Plaza de Usaquén. The map offers 18 landmark starts in all three modes. Discoveries are saved locally on the device.
+Explore Bogotá in a yellow prop plane, drive a taxi along Avenida Calle 26, or step out and walk around Plaza de Usaquén. The map offers 19 destinations in all three modes. Discoveries are saved locally on the device.
 
 ## Isometric Bogotá
 
@@ -54,6 +54,10 @@ Use the clock to preview any time, including sunset and night. Selecting a time 
 
 ## Northern neighborhoods and bridges
 
+[Fly over Calle 146 × Carrera 7](https://bogota-flight.vercel.app/?site=calle146&mode=fly), [drive south on Séptima](https://bogota-flight.vercel.app/?site=calle146&mode=drive) or [start on the west sidewalk](https://bogota-flight.vercel.app/?site=calle146&mode=walk). The 512 m square is centred on the junction with the southbound carriageway at 4.721243° N, 74.026365° W. Look for the blue roof on the southwest corner and the sports courts to the east.
+
+The simulator projects Bogotá’s 2025 orthophoto onto cadastral roofs and distant ground at 25 cm per pixel. The roadway edges, sidewalks and medians follow IDU polygons. Traffic and lane markings use the OpenStreetMap network with offsets estimated from the pavement. Lane counts, curb heights, trees and façades are approximations. The imagery can include shadows, parked cars and details recorded at a different time from the building survey.
+
 Select **Walk**, open the map and choose **North**. Plaza de Usaquén opens on the path facing Santa Bárbara. The western court and restaurant awnings are behind you. Parque de la 93 opens on the south path beside the west terrace. Walk east past the flower beds and palm garden to the playground, or follow the tactile strip on Calle 93A past the book kiosk. Switch to **Fly** and choose either site to see the roofs from above.
 
 [Walk Calle 93A](https://bogota-flight.vercel.app/?site=parque93&mode=walk&view=calle93a) to start opposite Leños & Carbón and Pesquera Jaramillo. The brick arches, planted wall, inset upper façades and two blue awnings follow the [January 2026 view from the park](https://panoramax.openstreetmap.fr/derivates/fe/04/64/2a/0caa-47b8-a094-982258ffc7c4/sd.jpg). We matched 36 photos to estimate the shape and spacing, then modeled the façades by hand. Doorways and interiors hidden by vehicles are approximate.
@@ -70,7 +74,7 @@ Select **El Dorado** or **Fly** for a runway start. Hold the up arrow or + for t
 
 Clearance assist looks ahead along the flight path and into turns. It rounds off the climb above a roof and slows forward travel on a very late approach. If a loop would intersect a building, it stays in normal flight. The plane turns back toward the city at the edge of the play area, which spans 22 km east to west and 22.75 km north to south.
 
-Open the map with **M** or tap the minimap. Choose **North** to fly toward North Point, Templo de Bogotá, Unicentro, Plaza de Usaquén, Parque de la 93 or Basílica de Lourdes. The **West** filter includes El Dorado airport, the Simón Bolívar park lake, Biblioteca Virgilio Barco, the Salitre Mágico Ferris wheel, El Campín stadium and the nearby concert arena. **Central** covers the original downtown sights and the two hilltop sanctuaries. Tap a pin or its name to start nearby in the current mode. For locations high on the hills, the taxi starts on the nearest suitable road. On foot you can start on the landmark grounds.
+Open the map with **M** or tap the minimap. Choose **North** to fly toward Calle 146 × Carrera 7, North Point, Templo de Bogotá, Unicentro, Plaza de Usaquén, Parque de la 93 or Basílica de Lourdes. The **West** filter includes El Dorado airport, the Simón Bolívar park lake, Biblioteca Virgilio Barco, the Salitre Mágico Ferris wheel, El Campín stadium and the nearby concert arena. **Central** covers the original downtown sights and the two hilltop sanctuaries. Tap a pin or its name to start nearby in the current mode. For locations high on the hills, the taxi starts on the nearest suitable road. On foot you can start on the landmark grounds.
 
 ## Project layout
 
@@ -105,6 +109,27 @@ Run `python scripts/park93.py` to regenerate the local terrain from Bogotá’s 
 The terrain script fetches Mapzen tiles. The buildings script extracts floor counts and oriented bounds. The city script samples one representative building per grid cell, draws the ground and map, and places trees. The roads script simplifies OSM streets, preserves junctions and encodes road names, approximate widths, directions and busways. The volumes script reads the same cadastral source and the finished street network. Run it from the repository root with Node available. It trims street and landmark clearances, simplifies the outlines to half-metre coordinates and groups parts by floor count. Each 768 m tile retains courtyard holes and separate roof levels. Five-storey and taller parts ship in `skyline.bin`. Nine adjacent low-rise tiles share one gzip-compressed file in `blocks/`.
 
 The shapes, heights and terrain are approximate. The façade materials, rooftop fittings, balconies and lighting are artistic interpretations. The downtown models use the [196 m height for Torre Colpatria](https://visitbogota.co/es/que-hacer-en-bogota/cultura/torre-colpatria) and the [216 m and 167 m heights for BD Bacatá](https://www.skyscrapercenter.com/complex/637). This is a game, unsuitable for real navigation.
+
+### Rebuild the street and aerial patches
+
+With the same Python environment, run these commands from the repository root. Both work offline with the committed street network and snapshots.
+
+```sh
+python scripts/patches.py
+python scripts/patches.py --check
+```
+
+Each capture stores local polygon rings in centimetres under `scripts/patches/`, keeps the JPEG and optional filtered terrain in `public/world/patches/`, and locks their SHA-256 hashes. The builder resolves overlaps, clips lane paint and writes each `surface.json` plus the shared `src/patches.json` registry in a stable order. The check validates the hashes and compares the regenerated bytes. Rebuild the patches if `streets.bin` changes.
+
+The original online capture used `python scripts/patches.py --capture calle146 --center 8173.5 -10091.5 --terrain`. Add `--refresh` only to intentionally update a frozen snapshot. For another location, choose a new lowercase name and use metres east and south from 4.63° N, 74.1° W. Compute X as (longitude + 74.1) × 111000 and Z as (4.63 − latitude) × 110600.
+
+For example, the following adds the two cells directly south of this one. The first centre is the northwest cell. The two grid dimensions count columns east and rows south. Rerunning a grid skips existing captures at the same coordinates.
+
+```sh
+python scripts/patches.py --capture septima-sur --center 8173.5 -9579.5 --grid 1 2
+```
+
+Up to four nearby photos and street meshes stream together. If loading fails, the ordinary streets stay visible. Use `--terrain` selectively for hills. It adds 1,024 m terrain grids aligned to the coarse mesh with an 8 m sample spacing and a 256 m blend along each edge. These grids load at startup for consistent building foundations and physics. They cannot overlap another elevation survey. See [data credits](public/credits.html) for the source layers.
 
 ## Credits
 

@@ -55,12 +55,24 @@
       skyline, the corresponding gzip-compressed low-rise data is at
       <code>/world/blocks/{floor(i/3)}_{floor(j/3)}.bin</code>.
     </p>
-    <h2>Usaquén and Parque de la 93</h2>
+    <h2>Usaquén, Parque de la 93 and Calle 146</h2>
     <p>
       Aerial photography from the Distrito Capital, Secretaría Distrital de Planeación,
       UAECD and IDECA, <a href="https://ideca.gov.co/mapas/imagenes-de-sensores-remotos/inventario-ot15">Ortofotomosaico urbano de Bogotá D.C. 2025</a>,
       under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.
-      We requested two resampled areas, projected them onto roofs and distant ground, and adjusted brightness for simulated lighting.
+      We requested resampled areas, projected them onto roofs and distant ground, and adjusted brightness for simulated lighting.
+    </p>
+    <p>
+      At Calle 146 × Carrera 7, we clipped and merged the Instituto de Desarrollo Urbano (IDU)
+      <a href="https://datosabiertos.bogota.gov.co/dataset/calzada-bogota-d-c">Calzada</a>,
+      <a href="https://datosabiertos.bogota.gov.co/dataset/anden-bogota-d-c">Andén</a> and
+      <a href="https://datosabiertos.bogota.gov.co/dataset/separador-bogota-d-c">Separador</a>
+      datasets, Bogotá D.C., under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.
+      The <a href="/world/patches/calle146/surface.json">combined street data</a> includes inferred
+      lane markings and vehicle offsets derived from © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>
+      and is available under the <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL</a>.
+      Polygon layers are roadways, sidewalks, medians, white paint and yellow paint, in centimetres
+      east and south of (8173.5, −10091.5) in game coordinates.
     </p>
     <p>
       The <a href="https://ideca.gov.co/mapas/mapas-tematicos/uso">Uso table</a> from UAECD,
@@ -115,6 +127,8 @@
       We filtered, resampled and blended a 512 m square around Parque de la 93.
       The <a href="/world/north/ground93.bin">derived terrain grid</a> stores 129 × 129 unsigned little-endian
       16-bit values in centimetres above 2,500 m, starting at (5504, −5440) and advancing every 4 m east and south.
+      We also filtered and blended the <a href="/world/patches/calle146/terrain.bin">Calle 146 grid</a>
+      in the same format starting at (7680, −10624) with 8 m spacing.
     </p>
     <p>
       SRTM data courtesy of the U.S. Geological Survey, via

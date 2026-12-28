@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { Box3 } from 'three'
 import { createLandmark } from '../src/landmarks.ts'
-import { makeElevation, sites, regions, mapRadius } from '../src/geography.ts'
+import { makeElevation, sites, destinations, regions, mapRadius } from '../src/geography.ts'
 import { Flight, limit, northLimit, start } from '../src/flight.ts'
 import { chartLayout } from '../src/chart.ts'
 
@@ -25,7 +25,7 @@ test('each discoverable landmark has one valid model within its clearance bounds
 
 test('each flight start reaches its landmark before the edge assist activates', () => {
   const world = { ground, obstacle: () => 0 }
-  for (const site of sites) {
+  for (const site of destinations) {
     const f = new Flight()
     f.reset(site, ground)
     assert.equal(f.destination, site)
@@ -55,15 +55,15 @@ test('a fast northbound flight turns around within the available terrain texture
 test('map filters keep every listed pin on the map and independently clickable', () => {
   const size = 880
   for (const filter of ['All', ...regions]) {
-    for (const position of [start, ...sites, { x: -limit, z: limit }, { x: limit, z: -northLimit }]) {
+    for (const position of [start, ...destinations, { x: -limit, z: limit }, { x: limit, z: -northLimit }]) {
       const { markers } = chartLayout(position, filter, size)
       assert.deepEqual(
         markers.map((m) => m.site),
-        sites.filter((site) => filter === 'All' || site.region === filter),
+        destinations.filter((site) => filter === 'All' || site.region === filter),
       )
       for (const [i, m] of markers.entries()) {
         assert.ok(m.x >= 31 && m.y >= 31 && m.x <= size - 31 && m.y <= size - 31, m.site.name)
-        assert.equal(m.site, sites[m.number - 1])
+        assert.equal(m.site, destinations[m.number - 1])
         for (const n of markers.slice(0, i)) assert.ok(Math.hypot(m.x - n.x, m.y - n.y) > 62, m.site.name)
       }
     }

@@ -4,7 +4,7 @@ import { loadWorld } from './scene.ts'
 import { Flight, clamp } from './flight.ts'
 import { EngineSound } from './engine.ts'
 import { createHud, initInterface, setMode, element, iconButton } from './hud.ts'
-import { sites, type Site } from './geography.ts'
+import { destinations, type Destination } from './geography.ts'
 
 async function main() {
   initInterface()
@@ -57,7 +57,7 @@ async function main() {
     start()
     hud.toast(message)
   }
-  function reset(site?: Site) {
+  function reset(site?: Destination) {
     if (player) {
       if (!player.start(world, player.mode, site, site)) {
         hud.toast('No clear road nearby')
@@ -407,7 +407,7 @@ async function main() {
   // A shared landmark link opens in the requested mode without first
   // streaming the downtown tiles. Unknown destinations keep the title screen.
   const params = new URLSearchParams(location.search)
-  const target = sites.find((s) => s.id === params.get('site'))
+  const target = destinations.find((s) => s.id === params.get('site'))
   const mode = params.get('mode') ?? 'fly'
   if (target && (mode === 'walk' || mode === 'drive')) {
     const explorer = new Explorer()
