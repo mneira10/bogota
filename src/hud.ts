@@ -75,7 +75,7 @@ export function iconButton(id: string, icon: keyof typeof icons, label: string) 
 }
 
 const bindings = [
-  ['Climb / descend', 'W', 'S'],
+  ['Climb / descend', 'S', 'W'],
   ['Turn left / right', 'A', 'D'],
   ['Throttle up / down', '↑', '↓'],
   ['Fly a loop', 'L'],
@@ -109,7 +109,7 @@ export function setMode(mode: Mode) {
       ? 'Driving controls'
       : 'Walking controls'
   element('touch-guide').textContent = flying
-    ? 'Drag the stick to turn, climb or dive. Use + and − to adjust throttle. Tap the loop button for a vertical loop.'
+    ? 'Pull the stick down to climb, push up to descend. Move left or right to turn. Use + and − for throttle. Tap the loop button for a vertical loop.'
     : 'Use the stick to turn and move. Hold + to move forward or − to back up. Tap the ' +
       (driving ? 'footprints to park and get out.' : 'car to return to your taxi.')
   element('guide-note').textContent = flying
@@ -124,7 +124,10 @@ export function setMode(mode: Mode) {
   )
   element('faster').setAttribute('aria-label', flying ? 'More throttle' : 'Forward')
   element('slower').setAttribute('aria-label', flying ? 'Less throttle' : 'Brake or reverse')
-  element('stick').setAttribute('aria-label', flying ? 'Turn and change pitch' : 'Turn and move')
+  element('stick').setAttribute(
+    'aria-label',
+    flying ? 'Turn, pull down to climb or push up to descend' : 'Turn and move',
+  )
   const movement = flying
     ? bindings
     : [

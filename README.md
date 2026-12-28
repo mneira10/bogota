@@ -27,7 +27,7 @@ Vite outputs a static site in `dist/`. No API key, backend or live tile service 
 | Steer or turn on foot | A or D, or left and right arrows |
 | Park and walk, or return to your parked taxi | E |
 | Run on foot | Hold Shift |
-| Climb or descend in flight | W or S |
+| Climb or descend in flight | S or W |
 | Bank into a turn | A or D, or the left and right arrow keys |
 | Increase or reduce throttle | Up or down arrow |
 | Fly a loop | L |
@@ -38,7 +38,7 @@ Vite outputs a static site in `dist/`. No API key, backend or live tile service 
 | Toggle engine audio, instruments or fullscreen | U, I or F |
 | Controls | H |
 
-On touchscreens, use the left stick to steer. The + and − buttons adjust throttle in flight or move forward and back on the ground. Tap the footprints or car button to leave or return to your taxi. Drag to look around.
+On touchscreens, use the left stick to steer. In flight, pull down to raise the nose and push up to lower it. The + and − buttons adjust throttle in flight or move forward and back on the ground. Tap the footprints or car button to leave or return to your taxi. Drag to look around.
 
 The minimap highlights your street in gold and labels nearby roads. In flight it shows a named road beneath you. On the ground, “Near” marks a street a short distance away. When you leave the street for a plaza or park, the caption can show the landmark name.
 
@@ -58,7 +58,7 @@ Avenida Calle 116 crosses over Avenida Carrera 9 southwest of Plaza de Usaquén.
 
 ## Flight and runway practice
 
-Select **El Dorado** or **Fly** for a runway start. Hold the up arrow or + for throttle and lift the nose with W or the stick at 94 km/h. The assisted landing starts on final for 14R. Leave the controls neutral to follow it to touchdown, then hold the down arrow or − to brake. Pull up or add full power on approach to go around. Both ends of both runways also accept a low, aligned approach from free flight at half throttle or less.
+Select **El Dorado** or **Fly** for a runway start. Hold the up arrow or + for throttle. At 94 km/h, press S or pull the stick down to lift the nose. The assisted landing starts on final for 14R. Leave the controls neutral to follow it to touchdown, then hold the down arrow or − to brake. Pull back or add full power on approach to go around. Both ends of both runways also accept a low, aligned approach from free flight at half throttle or less.
 
 Clearance assist looks ahead along the flight path and into turns. It rounds off the climb above a roof and slows forward travel on a very late approach. If a loop would intersect a building, it stays in normal flight. The plane turns back toward the city at the edge of the play area, which spans 22 km east to west and 22.75 km north to south.
 

@@ -19,7 +19,7 @@ async function main() {
   const clock = createClock()
   const hud = createHud(world, actor, reset)
   const stick = element('stick')
-  const touch = { turn: 0, climb: 0, power: 0 }
+  const touch = { turn: 0, y: 0, power: 0 }
   let active = false,
     view = 0,
     time = 0,
@@ -31,7 +31,7 @@ async function main() {
 
   function clearInput() {
     keys.clear()
-    touch.climb = touch.turn = touch.power = 0
+    touch.y = touch.turn = touch.power = 0
     pointer = null
     stick.firstElementChild!.removeAttribute('style')
     world.look.dragging = false
@@ -105,8 +105,8 @@ async function main() {
     enter(
       kind === 'takeoff'
         ? matchMedia('(pointer:coarse)').matches
-          ? 'Hold + to accelerate'
-          : 'Hold ↑ to accelerate · W to climb'
+          ? 'Hold + to accelerate · Pull back to climb'
+          : 'Hold ↑ to accelerate · S to climb'
         : '',
     )
   }
@@ -322,9 +322,9 @@ async function main() {
     const range = rect.width * 0.32,
       amount = Math.max(Math.hypot(x, y), range)
     touch.turn = x / amount
-    touch.climb = -y / amount
+    touch.y = y / amount
     ;(stick.firstElementChild as HTMLElement).style.transform =
-      'translate(' + touch.turn * range + 'px,' + -touch.climb * range + 'px)'
+      'translate(' + touch.turn * range + 'px,' + touch.y * range + 'px)'
   }
   stick.onpointerdown = (e) => {
     pointer = e.pointerId
@@ -335,7 +335,7 @@ async function main() {
   stick.onlostpointercapture = (e) => {
     if (pointer !== e.pointerId) return
     pointer = null
-    touch.climb = touch.turn = 0
+    touch.y = touch.turn = 0
     stick.firstElementChild!.removeAttribute('style')
   }
   for (const control of ['faster', 'slower']) {
@@ -375,13 +375,15 @@ async function main() {
     if (!dialog) {
       time += dt
       if (active) {
+        // Pulling back (down on screen or S) raises the nose in flight.
+        const stickY = clamp(down('KeyS') - down('KeyW') + touch.y, -1, 1)
         const input = {
           turn: clamp(
             down('KeyD') + down('ArrowRight') - down('ArrowLeft') - down('KeyA') + touch.turn,
             -1,
             1,
           ),
-          climb: clamp(down('KeyW') - down('KeyS') + touch.climb, -1, 1),
+          climb: player ? -stickY : stickY,
           power: down('ArrowUp') - down('ArrowDown') + touch.power,
         }
         const steps = Math.ceil(dt * 60)
