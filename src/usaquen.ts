@@ -29,7 +29,7 @@ function clock(s: Site, x: number, y: number, z: number) {
   s.oval(x, y, z + 0.17, 0.105, 0.105, 0.055, iron)
 }
 
-function church(s: Site) {
+export function church(s: Site) {
   // The portal and bell tower share an axis to the left of the nave.
   s.box(-6, -2, -64.5, 74, 2.24, 39, 0xb39d83)
   for (let i = 0; i < 4; i++)

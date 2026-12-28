@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#faf5e7" />
-    <title>Parque de la 93 · Isometric Bogotá</title>
+    <title>Isometric Bogotá</title>
     <link rel="icon" href="/parque.svg" />
     <link rel="stylesheet" href="/src/isometry/style.css" />
   </head>
@@ -12,18 +12,33 @@
     <main
       id="map"
       tabindex="0"
-      aria-label="Isometric map of Parque de la 93. Use arrows to pan, plus and minus to zoom, Q and E to rotate, and Home to reset."
+      aria-labelledby="place"
+      aria-description="Use arrows to pan, plus and minus to zoom, Q and E to rotate, and Home to reset."
     >
       <canvas id="overview" aria-hidden="true"></canvas>
       <canvas id="detail" aria-hidden="true"></canvas>
     </main>
     <header>
-      <img src="/parque.svg" width="54" height="54" alt="" />
-      <div>
-        <p>Bogotá <span>·</span> Colombia</p>
-        <h1>Parque de la 93</h1>
-      </div>
+      <h1>
+        <button popovertarget="places" aria-labelledby="place choose" title="Choose neighborhood">
+          <img id="badge" width="54" height="54" alt="" />
+          <span>
+            <small>Bogotá <span>·</span> Colombia</small>
+            <span id="place"></span>
+          </span>
+          <i data-icon="ChevronDown"></i>
+          <span id="choose" hidden>Choose neighborhood</span>
+        </button>
+      </h1>
     </header>
+    <div id="places" popover>
+      <a href="/isometry"
+        ><img src="/parque.svg" width="36" height="36" alt="" />Parque de la 93<i data-icon="Check"></i
+      ></a>
+      <a href="/isometry/usaquen"
+        ><img src="/usaquen.svg" width="36" height="36" alt="" />Parque de Usaquén<i data-icon="Check"></i
+      ></a>
+    </div>
     <button id="about" aria-label="About this map" title="About this map" aria-haspopup="dialog">
       <i data-icon="Info"></i>
     </button>
@@ -62,12 +77,9 @@
       <form method="dialog">
         <button aria-label="Close"><i data-icon="X"></i></button>
       </form>
-      <img src="/parque.svg" alt="" width="64" height="64" />
+      <img id="illustration" alt="" width="64" height="64" />
       <h2 id="heading">Isometric Bogotá</h2>
-      <p>
-        Explore a 500-metre square around Parque de la 93. Look for Portobelo’s glass dome, Salvio’s balconies
-        and the blue awnings on Calle 93A.
-      </p>
+      <p id="description"></p>
       <dl>
         <dt>Pan</dt>
         <dd>Drag or use the arrow keys</dd>

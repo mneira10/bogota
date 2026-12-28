@@ -1,15 +1,17 @@
 import * as THREE from 'three'
 import { bakeBlock, buildBlock, storeys } from '../blocks.ts'
 import { fitPark, parque93 } from '../park93.ts'
+import { usaquenSquare, marketStreet, craftMarket } from './usaquen.ts'
 import { Site } from '../site.ts'
 import { roadMesh } from '../roads.ts'
-import { Streets, along } from '../streets.ts'
-import { half, inside, local, park, radius, survey, world, type District } from './district.ts'
+import { Streets, along, deckHeight } from '../streets.ts'
+import { half, layouts, type Layout, type District } from './district.ts'
 import type { Palette } from './paint.ts'
 import { rooftops, salvioRoof } from './roofs.ts'
 import { foundation, type Ground } from '../geography.ts'
 
-function base(ground: Ground, paint: Palette) {
+function base(layout: Layout, ground: Ground, paint: Palette) {
+  const { world, park, survey } = layout
   const { x, z, stride, step } = survey
   const size = step * (stride - 1)
   const grid = new THREE.PlaneGeometry(size, size, stride - 1, stride - 1)
@@ -22,7 +24,7 @@ function base(ground: Ground, paint: Palette) {
   grid.computeVertexNormals()
   const terrain = new THREE.Mesh(grid, paint.ground)
   const edge = new Site()
-  const bottom = ground(park.x, park.z) - 14
+  const bottom = ground(park.x, park.z) - (layout.id === 'usaquen' ? 17 : 14)
   // Follow the surveyed relief down to the flat base of the model.
   for (const k of [-1, 1]) {
     for (let t = -half; t < half; t++) {
@@ -81,6 +83,9 @@ function pieces(shape: THREE.BufferGeometry, material: THREE.Material) {
 }
 
 export function neighborhoodModel(data: District, ground: Ground, paint: Palette) {
+  const layout = layouts[data.id]
+  const { world, local, park, inside, radius } = layout
+  const usaquen = data.id === 'usaquen'
   const scene = new THREE.Scene()
   const boxes = pieces(new THREE.BoxGeometry(), paint.trim)
   const clusters = pieces(new THREE.DodecahedronGeometry(1), paint.trim)
@@ -93,7 +98,7 @@ export function neighborhoodModel(data: District, ground: Ground, paint: Palette
     const tile = Int16Array.from(values)
     const baked = bakeBlock(tile, ground, id, inside)
     const block = buildBlock(tile, baked)
-    rooftops(baked, box, leaf)
+    rooftops(layout, baked, box, leaf)
     if (id === 10693) {
       for (let i = 0; i < baked.extents.length; i += 6) {
         const [x0, z0, x1, z1, start] = baked.extents.subarray(i, i + 5)
@@ -111,7 +116,9 @@ export function neighborhoodModel(data: District, ground: Ground, paint: Palette
   const network = new Streets(Uint8Array.from(data.streets).buffer)
   const road = roadMesh(network.edges, ground, true, network)
   road.material = paint.road
-  scene.add(road, base(ground, paint))
+  // The viaduct's railings, piers and beams also cross the model boundary.
+  for (const child of road.children) if (child instanceof THREE.Mesh) child.material = paint.bridge
+  scene.add(road, base(layout, ground, paint))
 
   const foliage = [
     [0x2b654c, 0x498651, 0x75aa53, 0xa7cb59],
@@ -191,40 +198,59 @@ export function neighborhoodModel(data: District, ground: Ground, paint: Palette
     leaf(x, y + 1.69, z, 0.24, 0.155, 0.24, choose([0x483022, 0x302829, 0xffdf99]))
   }
   const site = new Site()
-  parque93(site, (_, u, v, h) => {
-    const { x, z } = world(u, v)
-    tree(x, z, h, u === -56 || u === 39 || u === -32 || u === 75)
-  })
-  // Canvas parasols on the wider terraces and a row of planters
-  // beside the café awnings. Foot heights follow the sloping sidewalk.
-  for (const [u, v, color] of [
-    [-81, 54, 0xcf4933],
-    [-76, 54, 0xf9cd7b],
-    [-71, 54, 0xcf4933],
-    [96, 12, 0x266353],
-    [96, 17, 0xf9d79d],
-    [96, 22, 0x266353],
-    [16, 51, 0xf7ce7d],
-    [21, 51, 0xe26a3a],
-  ]) {
-    const { x, z } = world(u, v)
-    const y = ground(x, z)
-    box(x, y + 1.45, z, 0.1, 2.9, 0.1, 0x503e36)
-    site.round(u, 2.65, v, 1.96, 0.07, 0.76, color, 8)
-    site.round(u, 0.9, v, 0.93, 0.93, 0.15, 0xb26c3e, 10)
-    for (const k of [-1, 1]) {
-      box(x + k * 1.22, y + 0.52, z, 0.56, 0.16, 0.61, 0x94533e)
-      box(x + k * 1.51, y + 0.61, z, 0.12, 0.62, 0.61, 0x794b39)
-      box(x + k * 1.22, y + 0.23, z, 0.22, 0.48, 0.21, 0x4e473c)
+  if (usaquen) {
+    const walker = (u: number, v: number, lift = 0.25) => {
+      const { x, z } = world(u, v)
+      person(x, z, random() * Math.PI * 2, lift)
     }
-  }
-  for (const u of [-40, -34, -30, -26, -17, -13, -9, -5]) {
-    const { x, z } = world(u, 50)
-    const y = ground(x, z)
-    box(x, y + 0.35, z, 2.5, 0.8, 0.95, 0xb86a41, park.rotation)
-    for (const k of [-1, 0, 1]) {
-      const p = world(u + k * 0.74, 50)
-      leaf(p.x, y + 0.95, p.z, 0.58, 0.54, 0.51, k ? 0x688a3c : 0x84a74d)
+    usaquenSquare(
+      site,
+      (u, v, h, bloom) => {
+        const { x, z } = world(u, v)
+        tree(x, z, h, bloom)
+      },
+      walker,
+      random,
+    )
+    for (const street of network.edges) {
+      if (marketStreet(street)) craftMarket(site, street, walker, random)
+    }
+  } else {
+    parque93(site, (_, u, v, h) => {
+      const { x, z } = world(u, v)
+      tree(x, z, h, u === -56 || u === 39 || u === -32 || u === 75)
+    })
+    // Canvas parasols on the wider terraces and a row of planters
+    // beside the café awnings. Foot heights follow the sloping sidewalk.
+    for (const [u, v, color] of [
+      [-81, 54, 0xcf4933],
+      [-76, 54, 0xf9cd7b],
+      [-71, 54, 0xcf4933],
+      [96, 12, 0x266353],
+      [96, 17, 0xf9d79d],
+      [96, 22, 0x266353],
+      [16, 51, 0xf7ce7d],
+      [21, 51, 0xe26a3a],
+    ]) {
+      const { x, z } = world(u, v)
+      const y = ground(x, z)
+      box(x, y + 1.45, z, 0.1, 2.9, 0.1, 0x503e36)
+      site.round(u, 2.65, v, 1.96, 0.07, 0.76, color, 8)
+      site.round(u, 0.9, v, 0.93, 0.93, 0.15, 0xb26c3e, 10)
+      for (const k of [-1, 1]) {
+        box(x + k * 1.22, y + 0.52, z, 0.56, 0.16, 0.61, 0x94533e)
+        box(x + k * 1.51, y + 0.61, z, 0.12, 0.62, 0.61, 0x794b39)
+        box(x + k * 1.22, y + 0.23, z, 0.22, 0.48, 0.21, 0x4e473c)
+      }
+    }
+    for (const u of [-40, -34, -30, -26, -17, -13, -9, -5]) {
+      const { x, z } = world(u, 50)
+      const y = ground(x, z)
+      box(x, y + 0.35, z, 2.5, 0.8, 0.95, 0xb86a41, park.rotation)
+      for (const k of [-1, 0, 1]) {
+        const p = world(u + k * 0.74, 50)
+        leaf(p.x, y + 0.95, p.z, 0.58, 0.54, 0.51, k ? 0x688a3c : 0x84a74d)
+      }
     }
   }
   const parkMesh = site.build().children[0] as THREE.Mesh
@@ -234,32 +260,33 @@ export function neighborhoodModel(data: District, ground: Ground, paint: Palette
   parkMesh.position.set(park.x, y, park.z)
   parkMesh.rotation.y = park.rotation
   scene.add(parkMesh)
-  for (let i = 0; i < site.sprays.length; i += 14) {
-    const { x, z } = world(site.sprays[i], site.sprays[i + 2])
-    const v = site.sprays[i + 1] + y
-    leaf(x, v, z, 0.34, 0.34, 0.34, 0x5d883e)
-    leaf(x, v + 0.29, z, 0.19, 0.17, 0.19, choose([0xffc630, 0xfff6aa, 0xee5c30, 0xf38834]))
-  }
-  for (let i = 0; i < 42; i++) {
-    const { x, z } = world(random() * 144 - 72, choose([-9.7, 9.7, -34.7, 34.7]) + random() - 0.5)
-    person(x, z, park.rotation, 0.33)
-  }
+  if (!usaquen) {
+    for (let i = 0; i < site.sprays.length; i += 14) {
+      const { x, z } = world(site.sprays[i], site.sprays[i + 2])
+      const v = site.sprays[i + 1] + y
+      leaf(x, v, z, 0.34, 0.34, 0.34, 0x5d883e)
+      leaf(x, v + 0.29, z, 0.19, 0.17, 0.19, choose([0xffc630, 0xfff6aa, 0xee5c30, 0xf38834]))
+    }
+    for (let i = 0; i < 42; i++) {
+      const { x, z } = world(random() * 144 - 72, choose([-9.7, 9.7, -34.7, 34.7]) + random() - 0.5)
+      person(x, z, park.rotation, 0.33)
+    }
 
-  // Small picnic groups on the central lawn.
-  for (const [u, v, tint] of [
-    [-34, -2, 0xe46942],
-    [-14, 4, 0xe9b94b],
-    [32, -4, 0xdf7258],
-  ]) {
-    const { x, z } = world(u, v)
-    const y = ground(x, z)
-    box(x, y + 0.33, z, 3.1, 0.08, 2.1, tint, park.rotation + 0.22)
-    for (const k of [-1, 1]) {
-      box(x + k * 0.87, y + 0.67, z, 0.56, 0.7, 0.46, k < 0 ? 0xffe4b2 : 0x477487)
-      leaf(x + k * 0.87, y + 1.16, z, 0.23, 0.24, 0.23, 0x8e5c41)
+    // Small picnic groups on the central lawn.
+    for (const [u, v, tint] of [
+      [-34, -2, 0xe46942],
+      [-14, 4, 0xe9b94b],
+      [32, -4, 0xdf7258],
+    ]) {
+      const { x, z } = world(u, v)
+      const y = ground(x, z)
+      box(x, y + 0.33, z, 3.1, 0.08, 2.1, tint, park.rotation + 0.22)
+      for (const k of [-1, 1]) {
+        box(x + k * 0.87, y + 0.67, z, 0.56, 0.7, 0.46, k < 0 ? 0xffe4b2 : 0x477487)
+        leaf(x + k * 0.87, y + 1.16, z, 0.23, 0.24, 0.23, 0x8e5c41)
+      }
     }
   }
-
   function vehicle(x: number, z: number, y: number, yaw: number) {
     const body = choose([0xffbc0e, 0xffc40c, 0xf1eee4, 0xe95e44, 0x467995, 0x464c5c, 0x9bb6bf])
     const c = Math.cos(yaw),
@@ -276,18 +303,43 @@ export function neighborhoodModel(data: District, ground: Ground, paint: Palette
     }
   }
 
-  // The open parking lot between Portobelo and Carrera 13.
-  for (const u of [-83, -64, -55, -41]) {
-    for (let v = -124; v < -91; v += 2.85) {
-      if (random() > 0.63) continue
-      const { x, z } = world(u, v)
-      vehicle(x, z, ground(x, z) + 0.06, park.rotation)
+  if (usaquen) {
+    // Parking beside the craft market and above Carrera 5.
+    for (const [u, from, to] of [
+      [-94, 42, 71],
+      [-77, 42, 71],
+      [-89, 77, 105],
+      [-79, 77, 105],
+    ]) {
+      for (let v = from; v < to; v += 2.85) {
+        const { x, z } = world(u, v)
+        if (random() > 0.72 || blocks.some((b) => b.blocked(x, z, 2.3))) continue
+        vehicle(x, z, ground(x, z) + 0.06, park.rotation)
+      }
+    }
+    for (const v of [-189, -179, -163]) {
+      for (let u = -155; u < -76; u += 3) {
+        if (random() > 0.29) continue
+        const { x, z } = world(u, v)
+        vehicle(x, z, ground(x, z) + 0.04, park.rotation + Math.PI / 2)
+      }
+    }
+  } else {
+    // The open parking lot between Portobelo and Carrera 13.
+    for (const u of [-83, -64, -55, -41]) {
+      for (let v = -124; v < -91; v += 2.85) {
+        if (random() > 0.63) continue
+        const { x, z } = world(u, v)
+        vehicle(x, z, ground(x, z) + 0.06, park.rotation)
+      }
     }
   }
   const vacant = (x: number, z: number, r: number) => {
     const { u, v } = local(x, z)
     return (
-      (Math.abs(u) > 88 || Math.abs(v) > 41) &&
+      (usaquen
+        ? !park.plots!.some(([a, b, w, d]) => Math.abs(u - a) < w / 2 + 4 && Math.abs(v - b) < d / 2 + 4)
+        : Math.abs(u) > 88 || Math.abs(v) > 41) &&
       radius(x, z) < half - r &&
       !blocks.some((b) => b.blocked(x, z, r))
     )
@@ -296,6 +348,7 @@ export function neighborhoodModel(data: District, ground: Ground, paint: Palette
     if (vacant(x, z, 2) && network.clearance(x, z) > 0.5) tree(x, z, 9 + random() * 5)
   }
   for (const s of network.edges) {
+    if (usaquen && marketStreet(s)) continue
     const yaw = -Math.atan2(s.dz, s.dx)
     for (const k of [-1, 1]) {
       for (let t = 9 + random() * 6; t < s.length - 8; t += 11 + random() * 8) {
@@ -307,30 +360,43 @@ export function neighborhoodModel(data: District, ground: Ground, paint: Palette
       for (let t = 11 + random() * 14; t < s.length - 9; t += 9 + random() * 25) {
         const { x, z } = along(s, t, k * s.half * 0.48)
         if (radius(x, z) > half - 3 || network.clearance(x, z, s) < 3) continue
-        const y = ground(x, z) + 0.15
+        const y = ground(x, z) + 0.15 + deckHeight(s, t)
         vehicle(x, z, y, yaw)
       }
     }
   }
-  // Stoplights at the four park crossings.
-  for (const u of [-88.7, 85.4]) {
-    for (const v of [-40.1, 38.4]) {
-      const { x, z } = world(u, v)
-      const y = ground(x, z)
-      box(x, y + 2.42, z, 0.18, 4.84, 0.18, 0x414c46)
-      box(x, y + 4.22, z, 0.48, 1.5, 0.57, 0x283d40, park.rotation)
-      for (let i = 0; i < 3; i++) {
-        const active = i === (v > 0 ? 0 : 2)
-        box(
-          x,
-          y + 4.66 - i * 0.44,
-          z,
-          0.53,
-          0.32,
-          0.33,
-          active ? (i === 0 ? 0xf55b31 : 0x38e298) : 0x52625b,
-          park.rotation,
-        )
+  if (usaquen) {
+    // Plant the wooded slopes and gardens uphill of Carrera 5.
+    for (let u = -238; u < 240; u += 9) {
+      for (let v = -236; v < (u > 145 ? 24 : -150); v += 10) {
+        if (u < -70 && u > -170 && v > -196 && v < -154) continue
+        if (Math.abs(u + 120) < 20 && v < -197) continue
+        const { x, z } = world(u + random() * 6, v + random() * 6)
+        if (random() < 0.38 || !vacant(x, z, 4) || network.clearance(x, z) < 3) continue
+        tree(x, z, 9 + random() * 11)
+      }
+    }
+  } else {
+    // Stoplights at the four park crossings.
+    for (const u of [-88.7, 85.4]) {
+      for (const v of [-40.1, 38.4]) {
+        const { x, z } = world(u, v)
+        const y = ground(x, z)
+        box(x, y + 2.42, z, 0.18, 4.84, 0.18, 0x414c46)
+        box(x, y + 4.22, z, 0.48, 1.5, 0.57, 0x283d40, park.rotation)
+        for (let i = 0; i < 3; i++) {
+          const active = i === (v > 0 ? 0 : 2)
+          box(
+            x,
+            y + 4.66 - i * 0.44,
+            z,
+            0.53,
+            0.32,
+            0.33,
+            active ? (i === 0 ? 0xf55b31 : 0x38e298) : 0x52625b,
+            park.rotation,
+          )
+        }
       }
     }
   }

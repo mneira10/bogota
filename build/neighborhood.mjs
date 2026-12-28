@@ -2,14 +2,14 @@
 // No runtime fetches, global road index, or second copy of the city on disk.
 import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
-import { readTiles } from '../src/blocks.ts'
+import { readTiles, tileSize } from '../src/blocks.ts'
 import { makeElevation } from '../src/geography.ts'
-import { half, radius, survey } from '../src/isometry/district.ts'
+import { half, layouts } from '../src/isometry/district.ts'
 
 const read = (name) => readFileSync('public/world/' + name + '.bin')
 const bytes = (b) => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)
 
-function localStreets() {
+function localStreets(radius) {
   // Preserve the original binary layout and endpoint connectivity. Include
   // neighboring intersections just outside the crop for the curb joins.
   const raw = read('streets')
@@ -36,14 +36,23 @@ function localStreets() {
   return Array.from(Buffer.concat([header, ...records]))
 }
 
-export function neighborhood() {
+export function neighborhood(id) {
+  const { park, radius, survey } = layouts[id]
   const tiles = []
   const high = readTiles(bytes(read('skyline')))
-  const low = readTiles(bytes(gunzipSync(read('blocks/2_-3'))))
-  // The rotated square fits in two 768 m tiles, (7, -8) and (7, -7).
-  for (const id of [692, 693]) {
-    tiles.push({ id, values: Array.from(low.get(id)) })
-    tiles.push({ id: id + 10000, values: Array.from(high.get(id)) })
+  // A rotated neighborhood may span several 768 m tiles. Low-rise
+  // source archives each contain a group of 3 × 3 adjacent tiles.
+  const archives = new Map()
+  const reach = half * (Math.abs(Math.cos(park.rotation)) + Math.abs(Math.sin(park.rotation)))
+  const tile = (v) => Math.floor(v / tileSize)
+  for (let i = tile(park.x - reach); i <= tile(park.x + reach); i++) {
+    for (let j = tile(park.z - reach); j <= tile(park.z + reach); j++) {
+      const name = 'blocks/' + Math.floor(i / 3) + '_' + Math.floor(j / 3)
+      if (!archives.has(name)) archives.set(name, readTiles(bytes(gunzipSync(read(name)))))
+      const key = i * 100 + j
+      tiles.push({ id: key, values: Array.from(archives.get(name).get(key)) })
+      tiles.push({ id: key + 10000, values: Array.from(high.get(key)) })
+    }
   }
   const ground = makeElevation(bytes(read('elevation')), bytes(read('north/ground93')))
   const { x, z, stride, step } = survey
@@ -55,5 +64,5 @@ export function neighborhood() {
   for (let i = 0; i < xy.length; i += 2) {
     if (radius(xy[i], xy[i + 1]) < half - 4) trees.push([xy[i], xy[i + 1]])
   }
-  return { tiles, streets: localStreets(), heights, trees }
+  return { id, tiles, streets: localStreets(radius), heights, trees }
 }

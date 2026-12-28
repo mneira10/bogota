@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { shopAtlas } from '../architecture.ts'
-import { half, park } from './district.ts'
+import { half, type Layout } from './district.ts'
 
 // Work in display colors like a print palette, with a common cool shadow
 // and warm highlight across painted faces, vertex colors and shop artwork.
@@ -67,7 +67,11 @@ const common = `
   }
   float sunlight() {
     vec3 q = (lightView * vec4(p+n*.10,1.)).xyz*.5+.5;
-    q.z -= .00012;
+    #ifdef USAQUEN
+      q.z -= .00021;
+    #else
+      q.z -= .00012;
+    #endif
     vec2 t = vec2(texel*.85,0.);
     return .25*(texture(shade,q+vec3(t,0.)) + texture(shade,q-vec3(t,0.))
       + texture(shade,q+vec3(t.yx,0.)) + texture(shade,q-vec3(t.yx,0.)));
@@ -79,6 +83,15 @@ const street = `
   vec3 surface(vec2 uv){
     float w=road.z, x=abs(road.x), t=road.y;
     vec3 asphalt=vec3(.42,.47,.49);
+    #ifdef USAQUEN
+      bool plaza=w<4. && uv.x> -46. && uv.x<47. && uv.y> -44. && uv.y<43.;
+      bool market=abs(uv.y-35.-(uv.x+38.)*.048)<4. && uv.x < -38. && uv.x > -217.;
+      if(plaza || market){
+        vec2 paver=uv*vec2(1.35,2.6);
+        paver.x+=.5*mod(floor(paver.y),2.);
+        return mix(vec3(.76,.565,.45),vec3(.94,.75,.59),step(w,x))*(1.-.15*joints(paver)+.055*(rand(floor(paver))-.5));
+      }
+    #endif
     vec3 result=asphalt;
     if(x>w){
       result=vec3(.89,.81,.68)*(1.-.11*joints(uv));
@@ -118,6 +131,13 @@ const buildings = `
         tile=uv*vec2(2.1,.9);
         roof=mix(vec3(.78,.33,.21),vec3(.98,.59,.36),seed*2.);
       }
+      #ifdef USAQUEN
+        if(kind == -2. || (h<15. && seed<.57)){
+          tile=(kind == -2. ? st : uv)*vec2(2.25,1.43);
+          roof=mix(vec3(.68,.27,.17),vec3(.97,.57,.35),fract(seed*3.1));
+          roof+=.055*cos(6.283*tile.x)*(1.-smoothstep(.12,.65,fwidth(tile.x)));
+        }
+      #endif
       return roof*(1.-.14*joints(tile)+.055*(rand(floor(tile))-.5));
     }
     float y=st.y*building.y-5., x=(1.-st.x)*w;
@@ -138,6 +158,23 @@ const buildings = `
       wall+=.055*joints(brick);
     }
     vec3 limestone=vec3(1.,.93,.78);
+    #ifdef USAQUEN
+      if(h<15.){
+        vec3 trim=seed>.66?vec3(.12,.4,.40):seed>.35?vec3(.64,.24,.17):vec3(.37,.24,.19);
+        wall=mix(wall,limestone,.38+.43*step(.55,seed));
+        if(y<.72 || y>h-.31) wall=trim;
+        if(w>1.55 && y>.34 && y<h-.31){
+          vec2 size=vec2(.24,.325);
+          if(y<3.65 && (room>.72 || shop)) size=vec2(.335,.425);
+          wall=mix(wall,trim,rect(q,size+.048,aa));
+          vec3 pane=mix(vec3(.13,.22,.26),vec3(.32,.51,.56),room);
+          if(room>.79) pane=vec3(.98,.69,.36);
+          float bars=max(line(q.y-.12,.019),line(abs(q.x)-.092,.016));
+          wall=mix(wall,mix(pane,trim,bars),rect(q,size,aa));
+        }
+        return wall;
+      }
+    #endif
     float band=line(y-h+.18,.17);
     if(seed>.53) band=max(band,line(q.y+.45,.037));
     wall=mix(wall,limestone,band*.87);
@@ -169,14 +206,43 @@ const buildings = `
 const solids = `
   vec3 surface(vec2 uv){
     #ifdef GROUND
+      #ifdef PARQUE93
       if(uv.x > -87. && uv.x < -37. && uv.y > -128. && uv.y < -90.){
         float space = min(min(abs(uv.x+83.),abs(uv.x+64.)),min(abs(uv.x+55.),abs(uv.x+41.)));
         float stripe = max(line(space-2.65,.08),line(mod(uv.y+124.,2.85)-1.425,.075)*step(space,2.7));
         return mix(vec3(.47,.48,.48),vec3(.95,.89,.74),stripe);
       }
+      #else
+      if(uv.x> -98. && uv.x< -73. && uv.y>39. && uv.y<107.) {
+        float row=uv.y>74.?min(abs(uv.x+89.),abs(uv.x+79.)):min(abs(uv.x+94.),abs(uv.x+77.));
+        float stripe=line(mod(uv.y-(uv.y>74.?77.:42.),2.85)-1.425,.075)*step(row,2.45);
+        return mix(vec3(.49,.49,.48),vec3(1.,.9,.7),stripe);
+      }
+      if(uv.y < -154. || (uv.x>145. && uv.y<24.)){
+        if(uv.x> -165. && uv.x< -71. && uv.y> -195.){
+          float stripe=line(mod(uv.x+155.,3.)-1.5,.07)*step(min(abs(uv.y+163.),abs(abs(uv.y+184.)-5.)),2.48);
+          return mix(vec3(.53,.54,.52),vec3(.97,.91,.75),stripe);
+        }
+        return vec3(.54,.70,.37)+.04*(rand(floor(uv*1.5))-.5);
+      }
+      #endif
       vec2 tile=uv/1.8;
       return vec3(.86,.79,.66)*(1.-.08*joints(tile)+.07*(rand(floor(tile))-.5));
     #elif defined(PARK)
+      #ifdef USAQUEN
+        vec3 pigment=sRGBTransferOETF(vec4(tint,1.)).rgb;
+        if(n.y>.75 && distance(pigment,vec3(.77,.39,.247))<.01){
+          vec2 clay=(uv.x>-13. && uv.x<4.6 && uv.y<-51.?uv.yx:uv)*vec2(2.2,1.25);
+          return pigment*(1.-.17*joints(clay)+.11*(rand(floor(clay))-.5));
+        }
+        if(n.y>.98 && distance(pigment,vec3(.84,.596,.447))<.01){
+          vec2 brick=uv*vec2(1.,1.9);
+          brick.x+=.5*mod(floor(brick.y),2.);
+          return pigment*(1.-.12*joints(brick)+.10*(rand(floor(brick))-.5));
+        }
+        if(n.y>.98 && distance(pigment,vec3(.576,.749,.333))<.01)
+          return pigment+.065*(rand(floor(uv*3.))-.5);
+      #else
       // Fountain basins and lawn use the flat colors from parque93.
       if(n.y>.98 && distance(tint,vec3(.0685,.2462,.2582))<.008){
         vec2 delta=uv-vec2(43.,clamp(floor(uv.y/5.2+.5),-1.,1.)*5.2);
@@ -192,6 +258,7 @@ const solids = `
         tile.x+=.5*mod(floor(tile.y),2.);
         return mix(sRGBTransferOETF(vec4(tint,1.)).rgb,vec3(1.,.84,.61),.46)*(1.-.09*joints(tile));
       }
+      #endif
     #endif
     return sRGBTransferOETF(vec4(tint,1.)).rgb;
   }
@@ -201,7 +268,7 @@ const fragment = `
   void main(){
     vec2 d=p.xz-center;
     vec2 uv = vec2(dot(d,axis),dot(d,vec2(-axis.y,axis.x)));
-    #if defined(GROUND) || defined(ROAD)
+    #if defined(GROUND) || defined(ROAD) || defined(BRIDGE)
       if(max(abs(uv.x),abs(uv.y))>${half.toFixed(1)}) discard;
     #endif
     vec3 color = surface(uv);
@@ -214,7 +281,13 @@ const fragment = `
   }
 `
 
-export function palette(shadow: THREE.DepthTexture, lightView: THREE.Matrix4, sun: THREE.Vector3) {
+export function palette(
+  layout: Layout,
+  shadow: THREE.DepthTexture,
+  lightView: THREE.Matrix4,
+  sun: THREE.Vector3,
+) {
+  const { park } = layout
   const uniforms = {
     lightView: { value: lightView },
     sun: { value: sun },
@@ -230,8 +303,8 @@ export function palette(shadow: THREE.DepthTexture, lightView: THREE.Matrix4, su
       fragmentShader: common + surface + fragment,
       uniforms,
       vertexColors: colors,
-      side: kind === 'ROAD' ? THREE.DoubleSide : THREE.FrontSide,
-      defines: { [kind]: 1 },
+      side: kind === 'ROAD' || kind === 'BRIDGE' ? THREE.DoubleSide : THREE.FrontSide,
+      defines: { [kind]: 1, [layout.id.toUpperCase()]: 1 },
     })
   return {
     park: material('PARK', solids, true),
@@ -240,6 +313,7 @@ export function palette(shadow: THREE.DepthTexture, lightView: THREE.Matrix4, su
     ground: material('GROUND'),
     block: material('BLOCK', buildings),
     road: material('ROAD', street),
+    bridge: material('BRIDGE', solids, true),
   }
 }
 

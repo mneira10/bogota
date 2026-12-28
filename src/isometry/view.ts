@@ -1,15 +1,24 @@
-import { half, park } from './district.ts'
+import { half, layouts, type DistrictId } from './district.ts'
 
 const clamp = (x: number, bound: number) => Math.max(-bound, Math.min(bound, x))
 export const slope = 1 / Math.sqrt(3)
-const initial = Math.PI * 1.25
 
 // Work in the park's street axes. The three axes have equal projected
 // length at a diagonal bearing and an elevation of asin(1 / sqrt(3)).
 export class View {
   u = 0
   v = 0
-  angle = initial
+  angle: number
+  readonly id: DistrictId
+
+  constructor(id: DistrictId) {
+    this.id = id
+    this.angle = this.initial
+  }
+
+  get initial() {
+    return this.id === 'usaquen' ? Math.PI / 4 : Math.PI * 1.25
+  }
   zoom = 1
   width = 1
   height = 1
@@ -18,7 +27,7 @@ export class View {
   max = 1
 
   get bearing() {
-    return park.rotation + this.angle
+    return layouts[this.id].park.rotation + this.angle
   }
   get pixels() {
     return this.scale * this.zoom
@@ -27,7 +36,10 @@ export class View {
   resize(w: number, h: number) {
     this.width = w
     this.height = h
-    this.scale = Math.min(w / (w < h ? 177 : 246), h / 178)
+    this.scale =
+      this.id === 'usaquen'
+        ? Math.min(w / (w < h ? 110 : 166), h / 118)
+        : Math.min(w / (w < h ? 177 : 246), h / 178)
     this.min = Math.min(w / 780, h / 520) / this.scale
     this.max = Math.max(w / 44, h / 76) / this.scale
     this.move(0, 0)
@@ -35,7 +47,7 @@ export class View {
 
   reset() {
     this.u = this.v = 0
-    this.angle = initial
+    this.angle = this.initial
     this.zoom = 1
   }
 
@@ -140,7 +152,13 @@ export function controls(canvas: HTMLElement, view: View, draw: () => void) {
     '-': actions.out,
   }
   window.addEventListener('keydown', (event) => {
-    if (event.ctrlKey || event.metaKey || event.altKey || document.querySelector('dialog[open]')) return
+    if (
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey ||
+      document.querySelector('dialog[open], #places:popover-open')
+    )
+      return
     if (!Object.hasOwn(keys, event.key)) return
     event.preventDefault()
     keys[event.key]()

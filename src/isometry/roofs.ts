@@ -1,5 +1,5 @@
 import type { bakeBlock } from '../blocks.ts'
-import { local, park, world } from './district.ts'
+import { layouts, type Layout } from './district.ts'
 
 type Piece = (
   x: number,
@@ -15,7 +15,8 @@ type Piece = (
 
 // Put rooftop equipment on the actual roof triangles. The incircle can't
 // cross a courtyard, an adjacent lower roof or an irregular parcel edge.
-export function rooftops(baked: ReturnType<typeof bakeBlock>, box: Piece, shrub: Piece) {
+export function rooftops(layout: Layout, baked: ReturnType<typeof bakeBlock>, box: Piece, shrub: Piece) {
+  const { local, park } = layout
   const { vertices, slabs, indices } = baked
   const c = Math.cos(park.rotation),
     s = Math.sin(park.rotation)
@@ -43,7 +44,9 @@ export function rooftops(baked: ReturnType<typeof bakeBlock>, box: Piece, shrub:
       y = vertices[a + 1]
     // Keep both custom landmark roofs clear.
     const { u, v } = local(x, z)
-    if (Math.hypot(u, v + 70) < 15 || (Math.abs(u + 25) < 16 && Math.abs(v - 78) < 19)) continue
+    if (layout.id === 'parque93') {
+      if (Math.hypot(u, v + 70) < 15 || (Math.abs(u + 25) < 16 && Math.abs(v - 78) < 19)) continue
+    } else if (slabs[j + 1] < 20) continue
     const seed = Math.abs(Math.sin(x * 13.1 + z * 19.4))
     if (seed < 0.18 && r < 5) continue
     function part(u: number, v: number, h: number, w: number, l: number, t: number, color: number) {
@@ -86,6 +89,7 @@ export function rooftops(baked: ReturnType<typeof bakeBlock>, box: Piece, shrub:
 // The two parallel rows of rooftop screens, central service bay and
 // stepped crown follow Salvio's distinctive roof plan in the 2025 ortho.
 export function salvioRoof(top: number, box: Piece) {
+  const { park, world } = layouts.parque93
   const part = (u: number, v: number, y: number, w: number, d: number, h: number, color: number) => {
     const { x, z } = world(u, v)
     box(x, top + y, z, w, h, d, color, park.rotation)
