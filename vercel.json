@@ -1,6 +1,7 @@
 {
   "rewrites": [
     { "source": "/isometry", "destination": "/isometry/index.html" },
-    { "source": "/isometry/usaquen", "destination": "/isometry/index.html" }
+    { "source": "/isometry/usaquen", "destination": "/isometry/index.html" },
+    { "source": "/isometry/usaquen/", "destination": "/isometry/index.html" }
   ]
 }
