@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { elevation, half, park, world, type District } from './district.ts'
+import { elevation, half, layouts, type District } from './district.ts'
 import { neighborhoodModel } from './model.ts'
 import { palette } from './paint.ts'
 import { slope, type View } from './view.ts'
@@ -54,9 +54,13 @@ function print(target: THREE.WebGLRenderTarget) {
 
 export function illustration(canvas: HTMLCanvasElement, overview: HTMLCanvasElement, data: District) {
   const renderer = new THREE.WebGLRenderer({ canvas, powerPreference: 'low-power' })
+  const layout = layouts[data.id]
+  const { park, world } = layout
   const ground = elevation(data)
   const origin = new THREE.Vector3(park.x, ground(park.x, park.z), park.z)
-  const sun = new THREE.Vector3(0.97, 1, 0.1).normalize()
+  const sun = (
+    data.id === 'usaquen' ? new THREE.Vector3(-0.91, 1, -0.18) : new THREE.Vector3(0.97, 1, 0.1)
+  ).normalize()
   const light = new THREE.OrthographicCamera(-376, 376, 376, -376, 1, 1200)
   light.position.copy(origin).addScaledVector(sun, 600)
   light.lookAt(origin)
@@ -70,6 +74,7 @@ export function illustration(canvas: HTMLCanvasElement, overview: HTMLCanvasElem
   shade.magFilter = shade.minFilter = THREE.LinearFilter
   const shadow = new THREE.WebGLRenderTarget(size, size, { depthTexture: shade, format: THREE.RedFormat })
   const paint = palette(
+    layout,
     shade,
     new THREE.Matrix4().multiplyMatrices(light.projectionMatrix, light.matrixWorldInverse),
     sun,

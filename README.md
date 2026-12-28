@@ -4,11 +4,11 @@ Explore Bogotá in a yellow prop plane, drive a taxi along Avenida Calle 26, or 
 
 ## Isometric Bogotá
 
-[Explore Parque de la 93](https://bogota-flight.vercel.app/isometry) on a separate illustrated map. Drag to pan, pinch or scroll to zoom, and use the curved arrows to turn the neighborhood a quarter turn. Tap the target to return to the opening view. On a keyboard, use the arrow keys, + and −, Q and E, and Home.
+Explore [Parque de la 93](https://bogota-flight.vercel.app/isometry) or [Parque de Usaquén](https://bogota-flight.vercel.app/isometry/usaquen) on the illustrated maps. Tap the map title to switch neighborhoods. Drag to pan, pinch or scroll to zoom, and use the curved arrows to turn the neighborhood a quarter turn. Tap the target to return to the opening view. On a keyboard, use the arrow keys, + and −, Q and E, and Home.
 
-The map covers a 500 m square aligned with Calle 93A. It shares the simulator’s street geometry, local terrain, cadastral buildings, park layout and modeled façades. Rooftop equipment, plants, people and vehicles are artistic interpretations. See the [data credits](public/credits.html) for sources and licenses.
+Each map covers a 500 m square and shares the simulator’s streets, terrain, cadastral buildings and landmark models. Usaquén shows a Sunday market along Carrera 6A. Its court and paths follow the 2025 aerial photograph. Rooftop equipment, plants, people and vehicles are artistic interpretations. See the [data credits](public/credits.html) for sources and licenses.
 
-Vite serves `/isometry` in development and preview and builds `dist/isometry/index.html` alongside the simulator. `build/neighborhood.mjs` extracts the local data from `public/world` at build time. Restart the dev server after regenerating those files. The orthographic renderer in `src/isometry` caches the sunlight and a view of the entire neighborhood, then redraws fine detail after each gesture.
+Vite serves `/isometry` and `/isometry/usaquen` in development and preview and builds `dist/isometry/index.html` alongside the simulator. `build/neighborhood.mjs` extracts the local data from `public/world` at build time. Each map loads only its own neighborhood data. Restart the dev server after regenerating those files. The orthographic renderer in `src/isometry` caches the sunlight and a view of the entire neighborhood, then redraws fine detail after each gesture.
 
 ## Run
 
