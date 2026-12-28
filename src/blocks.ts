@@ -59,7 +59,7 @@ function parcelSeed(header: number) {
   return ((header >> 8) & 255) / 256
 }
 
-function storeys(levels: number) {
+export function storeys(levels: number) {
   return levels * (levels >= 12 ? 3.38 : 3.12) + 0.9
 }
 
@@ -205,7 +205,12 @@ function detailing() {
 
 // Bake indexed wall strips and triangulate the roofs once per active tile.
 // A single draw call can cover thousands of different footprints.
-export function bakeBlock(data: Int16Array, ground: Ground, id?: number) {
+export function bakeBlock(
+  data: Int16Array,
+  ground: Ground,
+  id?: number,
+  include?: (data: Int16Array, start: number, end: number) => boolean,
+) {
   const vertices: number[] = [],
     normals: number[] = [],
     uv: number[] = [],
@@ -270,6 +275,7 @@ export function bakeBlock(data: Int16Array, ground: Ground, id?: number) {
     indices.push(i, i + 1, i + 2, i + 2, i + 1, i + 3)
   }
   visit(data, (start, end, x0, z0, x1, z1) => {
+    if (include && !include(data, start, end)) return
     const floors = data[start] & 255
     seed = parcelSeed(data[start])
     const lot = district?.[start]

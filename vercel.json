@@ -1,0 +1,3 @@
+{
+  "rewrites": [{ "source": "/isometry", "destination": "/isometry/index.html" }]
+}

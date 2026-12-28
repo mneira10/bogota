@@ -277,7 +277,7 @@ export function gridSpacing(x0: number, z0: number, x1: number, z1: number) {
   return x1 >= west && x0 <= west + size && z1 >= north && z0 <= north + size ? step : cellSize
 }
 
-function interpolate(heights: Float32Array, stride: number, u: number, v: number) {
+export function interpolate(heights: Float32Array, stride: number, u: number, v: number) {
   const a = Math.min(stride - 2, Math.floor(u)),
     b = Math.min(stride - 2, Math.floor(v))
   const i = b * stride + a,

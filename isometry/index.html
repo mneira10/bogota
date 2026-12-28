@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#faf5e7" />
+    <title>Parque de la 93 · Isometric Bogotá</title>
+    <link rel="icon" href="/parque.svg" />
+    <link rel="stylesheet" href="/src/isometry/style.css" />
+  </head>
+  <body>
+    <main
+      id="map"
+      tabindex="0"
+      aria-label="Isometric map of Parque de la 93. Use arrows to pan, plus and minus to zoom, Q and E to rotate, and Home to reset."
+    >
+      <canvas id="overview" aria-hidden="true"></canvas>
+      <canvas id="detail" aria-hidden="true"></canvas>
+    </main>
+    <header>
+      <img src="/parque.svg" width="54" height="54" alt="" />
+      <div>
+        <p>Bogotá <span>·</span> Colombia</p>
+        <h1>Parque de la 93</h1>
+      </div>
+    </header>
+    <button id="about" aria-label="About this map" title="About this map" aria-haspopup="dialog">
+      <i data-icon="Info"></i>
+    </button>
+    <div id="status" role="status">Drawing the neighborhood…</div>
+    <nav aria-label="Map controls">
+      <button id="left" aria-label="Rotate left" title="Rotate left (Q)">
+        <i data-icon="RotateCcw"></i>
+      </button>
+      <button id="right" aria-label="Rotate right" title="Rotate right (E)">
+        <i data-icon="RotateCw"></i>
+      </button>
+      <button id="reset" aria-label="Reset view" title="Reset view (Home)">
+        <i data-icon="LocateFixed"></i>
+      </button>
+      <button id="out" aria-label="Zoom out" title="Zoom out (−)"><i data-icon="Minus"></i></button>
+      <button id="in" aria-label="Zoom in" title="Zoom in (+)"><i data-icon="Plus"></i></button>
+    </nav>
+    <aside id="north" aria-label="North">
+      <svg viewBox="0 0 56 56" aria-hidden="true">
+        <path
+          d="M28 15L35 39 28 34 21 39Z"
+          fill="#ed6547"
+          stroke="#153836"
+          stroke-width="1.6"
+          stroke-linejoin="round"
+        />
+        <path d="M28 16L28 34 21 39Z" fill="#153836" />
+      </svg>
+      <b>N</b>
+    </aside>
+    <footer>
+      © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> ·
+      <a href="/credits.html">UAECD &amp; data credits</a>
+    </footer>
+    <dialog aria-labelledby="heading">
+      <form method="dialog">
+        <button aria-label="Close"><i data-icon="X"></i></button>
+      </form>
+      <img src="/parque.svg" alt="" width="64" height="64" />
+      <h2 id="heading">Isometric Bogotá</h2>
+      <p>
+        Explore a 500-metre square around Parque de la 93. Look for Portobelo’s glass dome, Salvio’s balconies
+        and the blue awnings on Calle 93A.
+      </p>
+      <dl>
+        <dt>Pan</dt>
+        <dd>Drag or use the arrow keys</dd>
+        <dt>Zoom</dt>
+        <dd>Pinch, scroll or use + / −</dd>
+        <dt>Rotate</dt>
+        <dd>Use the curved arrows or Q / E</dd>
+        <dt>Reset</dt>
+        <dd>Tap the target or press Home</dd>
+      </dl>
+      <p>
+        The streets, terrain and building footprints come from local geographic data. Heights, façades, trees
+        and street life are illustrated approximations.
+      </p>
+      <a href="/credits.html">Sources &amp; licenses</a> · <a href="/">Bogotá Flight Simulator</a>
+    </dialog>
+    <script type="module" src="/src/isometry/main.ts"></script>
+  </body>
+</html>
