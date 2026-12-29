@@ -1,4 +1,7 @@
-// A four-stroke engine pulse and filtered slipstream, generated on demand.
+import type { Aircraft } from './flight.ts'
+import type { StreetMode } from './explore.ts'
+
+// An engine pulse and filtered slipstream, generated on demand.
 export class EngineSound {
   private context?: AudioContext
   private motor?: GainNode
@@ -38,16 +41,19 @@ export class EngineSound {
     if (this.enabled) void this.context.resume()
   }
 
-  update(throttle: number, speed: number, muted: boolean, mode?: 'drive' | 'walk') {
+  update(throttle: number, speed: number, muted: boolean, mode: StreetMode | Aircraft) {
     if (!this.context) return
     const now = this.context.currentTime
     this.volume!.gain.setTargetAtTime(this.enabled && !muted ? 0.045 + throttle * 0.045 : 0, now, 0.06)
     this.motor!.gain.setTargetAtTime(mode === 'walk' ? 0 : mode === 'drive' ? 0.6 : 1, now, 0.07)
-    this.pulse!.frequency.setTargetAtTime(
-      mode === 'drive' ? 32 + throttle * 27 + speed * 1.7 : 38 + throttle * 53,
-      now,
-      0.14,
-    )
-    this.wind!.frequency.setTargetAtTime(140 + speed * 13, now, 0.12)
+    // Three blades pass the cabin at a steady rate even in a hover.
+    const frequency =
+      mode === 'helicopter'
+        ? 20 + throttle * 3
+        : mode === 'drive'
+          ? 32 + throttle * 27 + speed * 1.7
+          : 38 + throttle * 53
+    this.pulse!.frequency.setTargetAtTime(frequency, now, 0.14)
+    this.wind!.frequency.setTargetAtTime((mode === 'helicopter' ? 320 : 140) + speed * 13, now, 0.12)
   }
 }

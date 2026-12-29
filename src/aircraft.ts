@@ -91,7 +91,7 @@ const fuselage: Station[] = [
   [4.12, 0, 0, 0, 0],
 ]
 
-function cabin(body: Airframe, side: number) {
+function cabin(body: Airframe, side: number, helicopter = false) {
   const section = ([z, width, floor, belt, roof]: Station) =>
     [
       [0, 1],
@@ -111,19 +111,28 @@ function cabin(body: Airframe, side: number) {
       [0, -1],
     ].map(([x, y]): Point => [width * x * side, belt + y * (y > 0 ? roof - belt : belt - floor), z])
 
-  const sections = fuselage.map(section)
+  const sections = (helicopter ? helicopterHull : fuselage).map(section)
   for (let i = 1; i < sections.length; i++) {
     const a = sections[i - 1],
       b = sections[i]
+    const window = helicopter ? i <= 4 || i === 6 || i === 8 : [5, 6, 8, 9].includes(i)
+    const pillar = helicopter && i > 3 ? 2 : 0
     for (let j = 0; j < a.length - 1; j++) {
       let color = gold
-      if ([5, 6, 8, 9].includes(i) && j < 5) {
+      if (window && j >= pillar && j < 5) {
         color = [0x2a526b, 0x1e4056, 0x16334e, 0x162f40, 0x11293e][j]
       } else if (j === 6 || j === 8) color = ivory
       else if (j === 7 || j === 9) color = navy
       else if (j > 11) color = honey
       body.quad(a[j], a[j + 1], b[j + 1], b[j], color)
     }
+  }
+  if (helicopter) {
+    for (let i = 1; i <= 3; i++) {
+      if (side > 0) body.rod(sections[i - 1][0], sections[i][0], 0.027, gold)
+      body.rod(sections[i - 1][3], sections[i][3], 0.033, gold)
+    }
+    return
   }
   // Front pillars, rear glazing frames, door handles and engine air intakes.
   for (const i of [4, 5, 8, 9]) {
@@ -292,6 +301,110 @@ export function createAircraft() {
     propeller.material.opacity = THREE.MathUtils.clamp(1 - speedMps / 60, 0.25, 1)
     beacon.material.color.setHex(elapsedSeconds % 1.35 < 0.13 ? 0xffefcc : 0xff3217)
     previousTime = elapsedSeconds
+  }
+  return { model, animate }
+}
+
+// Wraparound windscreen, paired doors and a rising, tapered tail boom.
+const helicopterHull: Station[] = [
+  [-2.75, 0, -0.34, -0.34, -0.34],
+  [-2.6, 0.54, -0.56, -0.31, 0.06],
+  [-2.27, 0.81, -0.71, -0.24, 0.55],
+  [-1.66, 0.97, -0.83, -0.14, 0.99],
+  [-1.37, 1, -0.86, -0.1, 1.05],
+  [-1.29, 1, -0.86, -0.09, 1.06],
+  [-0.43, 1.02, -0.87, -0.06, 1.09],
+  [-0.32, 1.02, -0.87, -0.05, 1.09],
+  [0.62, 0.97, -0.81, 0.02, 1.05],
+  [1.15, 0.83, -0.54, 0.13, 1],
+  [1.87, 0.47, 0.04, 0.37, 0.82],
+  [2.28, 0.34, 0.18, 0.48, 0.79],
+  [5.95, 0.13, 0.56, 0.69, 0.84],
+  [6.45, 0.09, 0.62, 0.72, 0.82],
+  [6.56, 0, 0.72, 0.72, 0.72],
+]
+
+function rotor(count: number, radius: number) {
+  const blades = new Airframe()
+  const width = count === 3 ? 0.033 : 0.077
+  for (let i = 0; i < count; i++) {
+    const a = (i * Math.PI * 2) / count
+    const point = (r: number, offset: number): Point => [
+      radius * (r * Math.cos(a) - offset * Math.sin(a)),
+      0,
+      radius * (r * Math.sin(a) + offset * Math.cos(a)),
+    ]
+    const band = (start: number, end: number, color: number) =>
+      blades.quad(point(start, -width), point(start, width), point(end, width), point(end, -width), color)
+    band(0, 0.1, alloy)
+    band(0.1, 0.84, navy)
+    band(0.84, 0.89, ivory)
+    band(0.89, 1, gold)
+  }
+  const mesh = blades.mesh()
+  mesh.material.transparent = true
+  mesh.material.opacity = 0.82
+  mesh.material.depthWrite = false
+  mesh.material.forceSinglePass = true
+  return mesh
+}
+
+export function createHelicopter() {
+  const model = new THREE.Group()
+  const body = new Airframe()
+  for (const side of [-1, 1]) {
+    cabin(body, side, true)
+    // Door handles, skid supports and curved tips.
+    for (const z of [-0.63, 0.3]) body.rod([side, -0.03, z], [side, -0.03, z + 0.17], 0.025, alloy)
+    for (const z of [-1.25, 0.65]) {
+      body.rod([side * 0.52, -0.52, z], [side * 1.12, -1.34, z], 0.064, navy)
+    }
+    body.rod([side * 1.12, -1.34, 1.49], [side * 1.12, -1.34, -1.95], 0.075, navy)
+    body.rod([side * 1.12, -1.34, -1.95], [side * 1.12, -1.14, -2.28], 0.075, navy, 0.05)
+    body.rod([side * 0.36, 1.11, 0.62], [side * 0.44, 1.17, 1.46], 0.18, navy, 0.136)
+    body.oval([side * 0.44, 1.17, 1.46], [0.11, 0.11, 0.02], rubber)
+    airfoil(
+      body,
+      [
+        [0, 4.1, 4.92, 0.63, 0.11, gold],
+        [1.16, 4.36, 4.92, 0.68, 0.085, ivory],
+        [1.27, 4.39, 4.92, 0.69, 0.08, navy],
+        [1.46, 4.52, 4.9, 0.74, 0, navy],
+      ],
+      side,
+    )
+  }
+  airfoil(
+    body,
+    [
+      [-0.22, 6.25, 6.55, 0, 0, navy],
+      [0.06, 6.01, 6.54, 0, 0.1, gold],
+      [0.7, 5.45, 6.47, 0, 0.2, gold],
+      [1.33, 5.97, 6.56, 0, 0.14, 0xcf233d],
+      [1.44, 6.02, 6.58, 0, 0.13, 0x0047a7],
+      [1.55, 6.07, 6.6, 0, 0.12, 0xffd322],
+      [1.77, 6.17, 6.64, 0, 0.1, navy],
+      [1.9, 6.28, 6.61, 0, 0, navy],
+    ],
+    0,
+  )
+  body.oval([0, 1, 0.24], [0.68, 0.52, 1.21], gold)
+  body.rod([0, 1.36, -0.12], [0, 1.73, -0.12], 0.33, navy, 0.15)
+  body.rod([0, 1.7, -0.12], [0, 1.99, -0.12], 0.09, alloy)
+  body.oval([0, 1.97, -0.12], [0.29, 0.115, 0.29], gold)
+  body.rod([0, 0.81, 6.2], [0.36, 0.81, 6.2], 0.105, navy)
+  const main = rotor(3, 5.28)
+  main.position.set(0, 1.94, -0.12)
+  const tail = rotor(2, 0.87)
+  tail.position.set(0.32, 0.81, 6.2)
+  tail.rotation.z = Math.PI / 2
+  const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.065), new THREE.MeshBasicMaterial())
+  beacon.position.set(0, 1.92, 6.43)
+  model.add(body.mesh(), main, tail, beacon)
+  function animate(time: number) {
+    main.rotation.y = time * 44
+    tail.rotation.x = time * 185
+    beacon.material.color.setHex(time % 1.35 < 0.13 ? 0xffefcc : 0xff3217)
   }
   return { model, animate }
 }

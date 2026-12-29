@@ -8,7 +8,7 @@ import { createRoads } from './roads.ts'
 import { createTraffic } from './traffic.ts'
 import { createTaxi } from './taxi.ts'
 import type { Explorer } from './explore.ts'
-import { createAircraft } from './aircraft.ts'
+import { createAircraft, createHelicopter } from './aircraft.ts'
 import { createCity } from './city.ts'
 import { createSky } from './sky.ts'
 import { makeTerrain } from './terrain.ts'
@@ -70,8 +70,9 @@ export async function loadWorld(canvas: HTMLCanvasElement) {
   const traffic = createTraffic(scene, streets, ground, district.lane)
   const taxi = createTaxi()
   scene.add(taxi.model)
-  const aircraft = createAircraft()
-  scene.add(aircraft.model)
+  const plane = createAircraft()
+  const helicopter = createHelicopter()
+  scene.add(plane.model, helicopter.model)
   let pixelRatio = Math.min(devicePixelRatio, 1.6)
   function resize() {
     camera.aspect = innerWidth / innerHeight
@@ -90,26 +91,32 @@ export async function loadWorld(canvas: HTMLCanvasElement) {
     frames = 0
   function fly(flight: Flight, dt: number, time: number, ready: boolean, view: number) {
     const { x, y, z, heading, pitch, bank, loopAngle } = flight
-    aircraft.model.position.set(x, y + (flight.onGround ? 0 : Math.sin(time * 1.6) * 0.08), z)
+    const rotor = flight.aircraft === 'helicopter'
+    const aircraft = rotor ? helicopter : plane
+    const cruising = !rotor && !flight.onGround
+    aircraft.model.position.set(x, y + (cruising ? Math.sin(time * 1.6) * 0.08 : 0), z)
     aircraft.model.rotation.set(
-      flight.onGround ? pitch : pitch + loopAngle + 0.022 + Math.sin(time * 1.6) * 0.006,
+      cruising ? pitch + loopAngle + 0.022 + Math.sin(time * 1.6) * 0.006 : pitch,
       -heading,
       -bank + (ready ? -0.105 + Math.sin(time * 0.8) * 0.015 : 0),
       'YXZ',
     )
-    aircraft.model.visible = view !== 2
+    helicopter.model.visible = rotor && view !== 2
+    plane.model.visible = !rotor && view !== 2
     aircraft.animate(time, flight.speed)
-    if (!look.dragging) {
+    // A hover holds the chosen view until the pilot flies away.
+    if (!look.dragging && (!rotor || flight.speed !== 0)) {
       look.yaw = approach(look.yaw, 0, 4, dt)
       look.pitch = approach(look.pitch, 0, 4, dt)
     }
-    offset = ready ? -0.145 : approach(offset, 0, 2.5, dt)
+    offset = rotor ? 0 : ready ? -0.145 : approach(offset, 0, 2.5, dt)
     // Look down during a landmark approach to keep low plazas above the wings.
     const remaining = Math.max(0, flight.approachDistance - flight.distance)
     const arrival = THREE.MathUtils.smoothstep(remaining, 0, 450)
     const angle = Math.atan2(360, Math.max(remaining, 610))
-    const elevation = view === 2 ? 0 : view === 1 ? 0.44 : 0.26 + arrival * (angle - 0.08)
-    const follow = view === 2 ? 1 : 0.64
+    const chase = rotor ? 0.42 + arrival * 0.22 : 0.26 + arrival * (angle - 0.08)
+    const elevation = view === 2 ? 0 : view === 1 ? (rotor ? 0.8 : 0.44) : chase
+    const follow = rotor ? 0 : view === 2 ? 1 : 0.64
     // Damp the small pitch corrections at the edge of a rooftop in chase
     // views. Pilot view and the aerobatic loop stay locked to the aircraft.
     if (flight.elapsed <= dt || flight.onGround) chasePitch = flight.onGround ? 0 : pitch
@@ -204,7 +211,7 @@ export async function loadWorld(canvas: HTMLCanvasElement) {
     }
     const lighting = sky(camera, time, hour)
     if (player) {
-      aircraft.model.visible = false
+      plane.model.visible = helicopter.model.visible = false
       streetCamera(player, dt, view, lighting.night)
       offset = 0
     } else {

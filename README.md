@@ -1,6 +1,6 @@
 # Bogotá Flight Simulator
 
-Explore Bogotá in a yellow prop plane, drive a taxi along Avenida Calle 26, or step out and walk around Plaza de Usaquén. The map offers 19 destinations in all three modes. Discoveries are saved locally on the device.
+Explore Bogotá in a yellow prop plane, hover over the city in a helicopter, drive a taxi along Avenida Calle 26, or step out and walk around Plaza de Usaquén. The map offers 19 destinations in every mode. Discoveries are saved locally on the device.
 
 ## Isometric Bogotá
 
@@ -35,10 +35,13 @@ Vite outputs a static site in `dist/`. No API key, backend or live tile service 
 | Steer or turn on foot | A or D, or left and right arrows |
 | Park and walk, or return to your parked taxi | E |
 | Run on foot | Hold Shift |
-| Climb or descend in flight | S or W |
-| Bank into a turn | A or D, or the left and right arrow keys |
-| Increase or reduce throttle | Up or down arrow |
-| Fly a loop | L |
+| Climb or descend in the plane | S or W |
+| Turn in either aircraft | A or D, or the left and right arrow keys |
+| Increase or reduce plane throttle | Up or down arrow |
+| Fly a loop in the plane | L |
+| Fly the helicopter forward or backward | W or S |
+| Climb or descend in the helicopter | Up or down arrow |
+| Hover in the helicopter | Release the controls |
 | Cycle through chase, wide and first-person views | C |
 | Look around | Drag the scene |
 | City map and landmark starts | M |
@@ -46,7 +49,9 @@ Vite outputs a static site in `dist/`. No API key, backend or live tile service 
 | Toggle engine audio, instruments or fullscreen | U, I or F |
 | Controls | H |
 
-On touchscreens, use the left stick to steer. In flight, pull down to raise the nose and push up to lower it. The + and − buttons adjust throttle in flight or move forward and back on the ground. Tap the footprints or car button to leave or return to your taxi. Drag to look around.
+On touchscreens, use the left stick to steer. In the plane, pull down to raise the nose and push up to lower it. The + and − buttons adjust throttle in the plane or move forward and back on the ground. In the helicopter, push the stick up to fly forward or pull down to reverse. Hold + to climb or − to descend. Tap the footprints or car button to leave or return to your taxi. Drag to look around.
+
+Choose **Fly → Helicopter** to hover at your current location. You can turn in place, change altitude or drag to frame a view. The camera holds that view until you move forward or backward. Pick a landmark on the map to hover nearby, facing it. Choose **Fly → Free flight** to switch back to the plane.
 
 The minimap highlights your street in gold and labels nearby roads. In flight it shows a named road beneath you. On the ground, “Near” marks a street a short distance away. When you leave the street for a plaza or park, the caption can show the landmark name.
 
@@ -62,7 +67,7 @@ Select **Walk**, open the map and choose **North**. Plaza de Usaquén opens on t
 
 [Walk Calle 93A](https://bogota-flight.vercel.app/?site=parque93&mode=walk&view=calle93a) to start opposite Leños & Carbón and Pesquera Jaramillo. The brick arches, planted wall, inset upper façades and two blue awnings follow the [January 2026 view from the park](https://panoramax.openstreetmap.fr/derivates/fe/04/64/2a/0caa-47b8-a094-982258ffc7c4/sd.jpg). We matched 36 photos to estimate the shape and spacing, then modeled the façades by hand. Doorways and interiors hidden by vehicles are approximate.
 
-Use `?site=parque93&mode=walk` to start at the park. The same link accepts `drive` and `fly` and any landmark ID in `src/geography.ts`. A link with just a valid site starts a flight. Unrecognized values leave the normal start screen in place.
+Use `?site=parque93&mode=walk` to start at the park. The same link accepts `drive`, `fly` and `helicopter` and any landmark ID in `src/geography.ts`. A link with just a valid site starts a plane flight. Unrecognized values leave the normal start screen in place.
 
 The simulator loads a 640 m square of aerial photography near each park. Building use comes from district records for each lot. The positions of individual entrances, storefronts, materials and signs are interpretations. If the photos are unavailable the original procedural surfaces remain visible.
 

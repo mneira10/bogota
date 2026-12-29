@@ -21,6 +21,7 @@ import {
   MapPin,
   CircleCheck,
   Plane,
+  Helicopter,
   PlaneTakeoff,
   PlaneLanding,
   CarFront,
@@ -33,13 +34,14 @@ import {
 } from 'lucide'
 import { chartLayout, type Filter, type Marker } from './chart.ts'
 import { mapRadius, shoreline, destinations, type Destination, regions } from './geography.ts'
-import { radians, type Flight } from './flight.ts'
-import type { Mode, Explorer } from './explore.ts'
+import { radians, type Aircraft, type Flight } from './flight.ts'
+import type { StreetMode, Explorer } from './explore.ts'
 import type { World } from './scene.ts'
 
 export const element = (id: string) => document.getElementById(id)!
 const icons = {
   plane: Plane,
+  helicopter: Helicopter,
   takeoff: PlaneTakeoff,
   landing: PlaneLanding,
   car: CarFront,
@@ -74,11 +76,16 @@ export function iconButton(id: string, icon: keyof typeof icons, label: string) 
   button.replaceChildren(createElement(icons[icon]))
 }
 
-const bindings = [
+const planeBindings = [
   ['Climb / descend', 'S', 'W'],
   ['Turn left / right', 'A', 'D'],
   ['Throttle up / down', '↑', '↓'],
   ['Fly a loop', 'L'],
+]
+const helicopterBindings = [
+  ['Forward / reverse', 'W', 'S'],
+  ['Turn left / right', 'A', 'D'],
+  ['Climb / descend', '↑', '↓'],
 ]
 const common = [
   ['Fly / drive / walk', '1', '2', '3'],
@@ -93,49 +100,65 @@ export function initInterface() {
   document.querySelectorAll<HTMLElement>('[data-icon]').forEach((el) => {
     el.replaceWith(createElement(icons[el.dataset.icon as keyof typeof icons]))
   })
-  setMode('fly')
+  setMode('plane')
 }
-export function setMode(mode: Mode) {
-  document.body.dataset.mode = mode
-  const flying = mode === 'fly',
+export function setMode(mode: Aircraft | StreetMode) {
+  document.body.dataset.mode = mode === 'plane' ? 'fly' : mode
+  const helicopter = mode === 'helicopter',
+    flying = mode === 'plane' || helicopter,
     driving = mode === 'drive'
   const touch = matchMedia('(pointer:coarse)').matches
-  for (const id of ['fly', 'drive', 'walk']) element(id).setAttribute('aria-pressed', String(mode === id))
-  element('mode-name').textContent = flying ? 'Free flight' : driving ? 'Taxi' : 'On foot'
-  element('speed-label').textContent = flying ? 'Airspeed' : 'Speed'
-  element('guide-title').textContent = flying
-    ? 'Flight controls'
-    : driving
-      ? 'Driving controls'
-      : 'Walking controls'
-  element('touch-guide').textContent = flying
-    ? 'Pull the stick down to climb, push up to descend. Move left or right to turn. Use + and − for throttle. Tap the loop button for a vertical loop.'
-    : 'Use the stick to turn and move. Hold + to move forward or − to back up. Tap the ' +
+  for (const id of ['fly', 'drive', 'walk'])
+    element(id).setAttribute('aria-pressed', String((flying ? 'fly' : mode) === id))
+  element('fly').firstElementChild!.replaceWith(createElement(helicopter ? Helicopter : Plane))
+  const name = { plane: 'Free flight', helicopter: 'Helicopter', drive: 'Taxi', walk: 'On foot' }
+  element('mode-name').textContent = name[mode]
+  element('speed-label').textContent = mode === 'plane' ? 'Airspeed' : 'Speed'
+  element('rotor-status').hidden = !helicopter
+  element('loop').hidden = helicopter
+  const title = { plane: 'Flight', helicopter: 'Helicopter', drive: 'Driving', walk: 'Walking' }
+  element('guide-title').textContent = title[mode] + ' controls'
+  const guide = element('touch-guide')
+  const note = element('guide-note')
+  let movement: string[][]
+  if (helicopter) {
+    movement = helicopterBindings
+    guide.textContent =
+      'Push the stick up to fly forward or pull down to reverse. Move left or right to turn. Hold + to climb or − to descend.'
+    note.textContent =
+      'Release the controls to hover. Drag to look around. The camera holds your view until you fly away.'
+    element('faster').setAttribute('aria-label', 'Climb')
+    element('slower').setAttribute('aria-label', 'Descend')
+  } else if (flying) {
+    movement = planeBindings
+    guide.textContent =
+      'Pull the stick down to climb, push up to descend. Move left or right to turn. Use + and − for throttle. Tap the loop button for a vertical loop.'
+    note.textContent =
+      'Drag to look around. Select Fly to hover in a helicopter or practice at El Dorado. Clearance assist helps you avoid terrain and buildings.'
+    iconButton('loop', 'loop', 'Loop')
+    element('faster').setAttribute('aria-label', 'More throttle')
+    element('slower').setAttribute('aria-label', 'Less throttle')
+  } else {
+    movement = [
+      [driving ? 'Accelerate / brake or reverse' : 'Forward / back', 'W', 'S'],
+      ['Turn left / right', 'A', 'D'],
+      [driving ? 'Park and walk' : 'Return to taxi', 'E'],
+      ...(!driving ? [['Run', 'Shift']] : []),
+    ]
+    guide.textContent =
+      'Use the stick to turn and move. Hold + to move forward or − to back up. Tap the ' +
       (driving ? 'footprints to park and get out.' : 'car to return to your taxi.')
-  element('guide-note').textContent = flying
-    ? 'Drag to look around. Select Fly to take off or land at El Dorado. Clearance assist helps you avoid terrain and buildings.'
-    : driving
+    note.textContent = driving
       ? 'Drag to look around. Switch to Walk to park and explore, then choose Drive to return to your taxi.'
       : 'Drag to look around. Choose a landmark on the map to explore it on foot. Switch to Drive to return to your taxi.'
-  iconButton(
-    'loop',
-    flying ? 'loop' : driving ? 'walk' : 'car',
-    flying ? 'Loop' : driving ? 'Park and walk' : 'Return to taxi',
-  )
-  element('faster').setAttribute('aria-label', flying ? 'More throttle' : 'Forward')
-  element('slower').setAttribute('aria-label', flying ? 'Less throttle' : 'Brake or reverse')
+    iconButton('loop', driving ? 'walk' : 'car', driving ? 'Park and walk' : 'Return to taxi')
+    element('faster').setAttribute('aria-label', 'Forward')
+    element('slower').setAttribute('aria-label', 'Brake or reverse')
+  }
   element('stick').setAttribute(
     'aria-label',
-    flying ? 'Turn, pull down to climb or push up to descend' : 'Turn and move',
+    mode === 'plane' ? 'Turn, pull down to climb or push up to descend' : 'Turn and move',
   )
-  const movement = flying
-    ? bindings
-    : [
-        [driving ? 'Accelerate / brake or reverse' : 'Forward / back', 'W', 'S'],
-        ['Turn left / right', 'A', 'D'],
-        [driving ? 'Park and walk' : 'Return to taxi', 'E'],
-        ...(!driving ? [['Run', 'Shift']] : []),
-      ]
   if (!touch)
     document.querySelector('.bindings')!.innerHTML = [
       ...movement,
@@ -267,8 +290,9 @@ function drawMap(f: Flight | Explorer, visited: Set<string>, large: boolean, loc
   ctx.strokeStyle = '#102637'
   ctx.lineWidth = 4
   ctx.lineJoin = 'round'
-  ctx.stroke(player ? pointer : plane)
-  ctx.fill(player ? pointer : plane)
+  const marker = 'aircraft' in f && f.aircraft === 'plane' ? plane : pointer
+  ctx.stroke(marker)
+  ctx.fill(marker)
   ctx.restore()
 }
 
@@ -418,9 +442,16 @@ export function createHud(
     }
     element('altitude').textContent = number.format(y)
     element('speed').textContent = String(Math.round(Math.abs(speed) * 3.6))
-    const power = Math.round(throttle * 100) + '%'
-    element('throttle').textContent = power
-    element('fill').style.width = power
+    if ('aircraft' in flight && flight.aircraft === 'helicopter') {
+      const rate = Math.round(flight.climbRate)
+      const motion = speed > 0 ? 'Forward' : speed < 0 ? 'Reverse' : 'Hovering'
+      element('motion').textContent = rate > 0 ? 'Climbing' : rate < 0 ? 'Descending' : motion
+      element('vertical-speed').textContent = (rate > 0 ? '+' : '') + rate + ' m/s'
+    } else {
+      const power = Math.round(throttle * 100) + '%'
+      element('throttle').textContent = power
+      element('fill').style.width = power
+    }
     const placed: { x: number; y: number; space: number }[] = []
     // The selected destination has priority over distant pins in the same line of sight.
     const target = labels.find((l) => l.site === flight.destination)

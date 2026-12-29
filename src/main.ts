@@ -1,7 +1,7 @@
 import { Explorer, type StreetMode } from './explore.ts'
 import { createClock } from './daylight.ts'
 import { loadWorld } from './scene.ts'
-import { Flight, clamp } from './flight.ts'
+import { Flight, clamp, type Aircraft, type RunwayMode } from './flight.ts'
 import { EngineSound } from './engine.ts'
 import { createHud, initInterface, setMode, element, iconButton } from './hud.ts'
 import { destinations, type Destination } from './geography.ts'
@@ -10,7 +10,10 @@ async function main() {
   initInterface()
   const sky = element('sky') as HTMLCanvasElement
   const world = await loadWorld(sky)
-  const flight = new Flight()
+  const params = new URLSearchParams(location.search)
+  const target = destinations.find((s) => s.id === params.get('site'))
+  const mode = params.get('mode') ?? 'fly'
+  const flight = new Flight(target && mode === 'helicopter' ? 'helicopter' : 'plane')
   const engine = new EngineSound()
   const keys = new Set<string>()
   const panel = element('panel') as HTMLDialogElement
@@ -38,7 +41,7 @@ async function main() {
   }
   function sound(muted: boolean) {
     const p = actor()
-    engine.update(p.throttle, Math.abs(p.speed), muted, player?.mode)
+    engine.update(p.throttle, Math.abs(p.speed), muted, player?.mode ?? flight.aircraft)
   }
   function start() {
     element('hud').hidden = false
@@ -49,11 +52,13 @@ async function main() {
   function enter(message = '') {
     clearInput()
     view = 0
-    world.look.yaw = 0
+    // Start a hover looking past the tail, with the landmark beside the cabin.
+    world.look.yaw =
+      !player && flight.aircraft === 'helicopter' ? -Math.min(0.42, world.camera.aspect * 0.32) : 0
     world.look.pitch = player?.mode === 'walk' && player.destination?.id === 'usaquen' ? 0.22 : 0
     clock.toggle(false)
     close()
-    setMode(player?.mode ?? 'fly')
+    setMode(player?.mode ?? flight.aircraft)
     start()
     hud.toast(message)
   }
@@ -92,23 +97,17 @@ async function main() {
             : 'Drag to look around',
     )
   }
-  function launch(kind: 'free' | 'takeoff' | 'landing') {
-    if (kind !== 'free') flight.startRunway(kind, world.ground)
-    else if (player) {
-      flight.reset()
-      flight.x = player.x
-      flight.z = player.z
-      flight.heading = player.heading
-      flight.y = Math.max(player.y + 360, world.obstacle(player.x, player.z) + 100)
-    } else if (flight.runwayMode) flight.reset()
+  function launch(kind: Aircraft | RunwayMode) {
+    if (kind === 'takeoff' || kind === 'landing') flight.startRunway(kind, world.ground)
+    else if (player || flight.aircraft !== kind) flight.switchAircraft(kind, world, player)
+    else if (flight.runwayMode) flight.reset()
     player = undefined
-    enter(
-      kind === 'takeoff'
-        ? matchMedia('(pointer:coarse)').matches
-          ? 'Hold + to accelerate · Pull back to climb'
-          : 'Hold ↑ to accelerate · S to climb'
-        : '',
-    )
+    const touch = matchMedia('(pointer:coarse)').matches
+    if (kind === 'helicopter')
+      enter(touch ? 'Stick to fly · + / − for altitude' : 'W / S to fly · A / D to turn · ↑ / ↓ for altitude')
+    else if (kind === 'takeoff')
+      enter(touch ? 'Hold + to accelerate · Pull back to climb' : 'Hold ↑ to accelerate · S to climb')
+    else enter()
   }
   function park() {
     if (player) street(player.mode === 'drive' ? 'walk' : 'drive')
@@ -117,11 +116,12 @@ async function main() {
   function show(id: string) {
     clock.toggle(false)
     const p = actor()
-    element('free-description').textContent = player
-      ? 'Fly above your current location'
-      : active && !flight.runwayMode
-        ? 'Continue your current flight'
-        : 'Explore the city from the air'
+    element('free-description').textContent =
+      player || flight.aircraft === 'helicopter'
+        ? 'Fly a plane from your current location'
+        : active && !flight.runwayMode
+          ? 'Continue your current flight'
+          : 'Explore the city from the air'
     clearInput()
     element('hud').hidden = false
     fromPause = dialog === 'paused' && id !== 'paused'
@@ -161,6 +161,7 @@ async function main() {
   }
   function camera() {
     if (player?.mode === 'walk') return
+    if (!player && flight.aircraft === 'helicopter') world.look.yaw = world.look.pitch = 0
     view = (view + 1) % 3
     hud.toast(['Chase camera', 'Wide camera', player ? 'Driver view' : 'Pilot view'][view])
   }
@@ -205,7 +206,8 @@ async function main() {
     element('airport').onclick =
     element('pause-flights').onclick =
       () => show('flights')
-  element('free-flight').onclick = () => launch('free')
+  element('free-flight').onclick = () => launch('plane')
+  element('helicopter').onclick = () => launch('helicopter')
   element('takeoff').onclick = () => launch('takeoff')
   element('landing').onclick = () => launch('landing')
   element('drive').onclick = () => street('drive')
@@ -323,6 +325,11 @@ async function main() {
       amount = Math.max(Math.hypot(x, y), range)
     touch.turn = x / amount
     touch.y = y / amount
+    // Allow a thumb to turn on the spot without a small fore/aft drift.
+    if (!player && flight.aircraft === 'helicopter') {
+      if (Math.abs(touch.y) < 0.12) touch.y = 0
+      if (Math.abs(touch.turn) < 0.12) touch.turn = 0
+    }
     ;(stick.firstElementChild as HTMLElement).style.transform =
       'translate(' + touch.turn * range + 'px,' + touch.y * range + 'px)'
   }
@@ -343,7 +350,8 @@ async function main() {
     button.onpointerdown = (e) => {
       button.setPointerCapture(e.pointerId)
       touch.power = control === 'faster' ? 1 : -1
-      if (!player) flight.throttle = clamp(flight.throttle + touch.power * 0.04, 0, 1)
+      if (!player && flight.aircraft === 'plane')
+        flight.throttle = clamp(flight.throttle + touch.power * 0.04, 0, 1)
     }
     button.onlostpointercapture = () => {
       touch.power = 0
@@ -375,16 +383,18 @@ async function main() {
     if (!dialog) {
       time += dt
       if (active) {
-        // Pulling back (down on screen or S) raises the nose in flight.
+        // The helicopter uses the stick for travel and + / − for altitude.
+        const helicopter = !player && flight.aircraft === 'helicopter'
         const stickY = clamp(down('KeyS') - down('KeyW') + touch.y, -1, 1)
+        const power = clamp(down('ArrowUp') - down('ArrowDown') + touch.power, -1, 1)
         const input = {
           turn: clamp(
             down('KeyD') + down('ArrowRight') - down('ArrowLeft') - down('KeyA') + touch.turn,
             -1,
             1,
           ),
-          climb: player ? -stickY : stickY,
-          power: down('ArrowUp') - down('ArrowDown') + touch.power,
+          climb: helicopter ? power : player ? -stickY : stickY,
+          power: helicopter ? -stickY : power,
         }
         const steps = Math.ceil(dt * 60)
         for (let i = 0; i < steps; i++) {
@@ -406,9 +416,6 @@ async function main() {
   })
   // A shared landmark link opens in the requested mode without first
   // streaming the downtown tiles. Unknown destinations keep the title screen.
-  const params = new URLSearchParams(location.search)
-  const target = destinations.find((s) => s.id === params.get('site'))
-  const mode = params.get('mode') ?? 'fly'
   if (target && (mode === 'walk' || mode === 'drive')) {
     const explorer = new Explorer()
     const streetView = mode === 'walk' && target.id === 'parque93' && params.get('view') === 'calle93a'
@@ -417,7 +424,7 @@ async function main() {
       enter()
       if (streetView) world.look.pitch = 0.12
     }
-  } else if (target && mode === 'fly') reset(target)
+  } else if (target && (mode === 'fly' || mode === 'helicopter')) reset(target)
   world.render(flight, 0, 0, !active, 0, clock.tick(0), player)
   hud.update()
   if (!active) document.body.dataset.state = 'ready'

@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { Flight, limit, start } from '../src/flight.ts'
-import { makeElevation, sites, mapRadius } from '../src/geography.ts'
+import { Flight, limit, northLimit, start } from '../src/flight.ts'
+import { destinations, makeElevation, sites, mapRadius } from '../src/geography.ts'
 
 const surface = { ground: () => 2560, obstacle: () => 0 }
 const ground = makeElevation(readFileSync('public/world/elevation.bin').buffer)
@@ -142,4 +142,95 @@ test('a blocked loop is declined before inversion and a clear path stays level',
   assert.equal(f.loopAngle, 0)
   assert.equal(f.y, 2620)
   assert.ok(f.z < -190)
+})
+
+test('switching to the helicopter holds position through a turn and a long hover', () => {
+  const f = new Flight()
+  fly(f, 3, { turn: -1 })
+  const { x, y, z, heading, distance, elapsed } = f
+  f.switchAircraft('helicopter', surface)
+  assert.equal(f.heading, heading)
+  f.loop()
+  fly(f, 2, { turn: 1 })
+  assert.equal(f.loopAngle, 0)
+  assert.ok(f.heading > heading)
+  const turned = f.heading
+  fly(f, 120)
+  assert.deepEqual([f.x, f.y, f.z, f.heading], [x, y, z, turned])
+  assert.equal(f.speed, 0)
+  assert.equal(f.distance, distance)
+  assert.ok(f.elapsed > elapsed + 121)
+})
+
+test('the helicopter can climb vertically, reverse and brake to a complete stop', () => {
+  const f = new Flight('helicopter')
+  f.heading = 0
+  fly(f, 2, { climb: 1 })
+  assert.ok(f.y > start.y && f.climbRate > 0)
+  assert.deepEqual([f.x, f.z], [start.x, start.z])
+  const altitude = f.y
+  fly(f, 2, { power: 1 })
+  assert.ok(f.z < start.z && f.speed > 0 && f.pitch < 0)
+  assert.equal(f.y, altitude)
+  fly(f, 1)
+  const stop = f.z
+  fly(f, 2, { power: -1, climb: -1 })
+  assert.ok(f.z > stop && f.speed < 0 && f.y < altitude)
+  fly(f, 1)
+  const { x, y, z, distance } = f
+  fly(f, 20)
+  assert.deepEqual([f.x, f.y, f.z, f.distance, f.speed, f.climbRate], [x, y, z, distance, 0, 0])
+})
+
+test('helicopter clearance crosses a tower in either direction without lifting a stationary hover', () => {
+  const city = { ...surface, obstacle: (_, z) => (z <= 0 && z > -48 ? 2793 : 0) }
+  for (const power of [1, -1]) {
+    const f = new Flight('helicopter')
+    Object.assign(f, { x: 0, y: 2600, z: 100, heading: power > 0 ? 0 : Math.PI })
+    fly(f, 3, {}, city)
+    assert.equal(f.y, 2600)
+    for (let i = 0; i < 60 * 25; i++) {
+      const y = f.y
+      fly(f, 1 / 60, { power, climb: -1 }, city)
+      assert.ok(Math.abs(f.y - y) < 0.3)
+      assert.ok(f.y > Math.max(city.ground(f.x, f.z), city.obstacle(f.x, f.z)))
+    }
+    assert.ok(f.z < -60)
+  }
+})
+
+test('a helicopter stays within the map, terrain and altitude limits', () => {
+  const f = new Flight('helicopter')
+  Object.assign(f, { x: limit - 1, z: -northLimit + 1, y: 5098, heading: Math.PI / 4 })
+  fly(f, 3, { power: 1, climb: 1 })
+  assert.deepEqual([f.x, f.y, f.z, f.speed], [limit, 5100, -northLimit, 0])
+  f.y = surface.ground() + 45
+  fly(f, 5, { climb: -1 })
+  assert.ok(f.y > surface.ground() && f.climbRate === 0)
+})
+
+test('landmark jumps and downtown resets retain the helicopter, runway practice restores the plane', () => {
+  const f = new Flight('helicopter')
+  for (const site of destinations) {
+    f.reset(site, ground)
+    const { x, y, z } = f
+    fly(f, 1, {}, { ...surface, ground })
+    assert.equal(f.aircraft, 'helicopter')
+    assert.equal(f.destination, site)
+    assert.ok(Math.hypot(x - site.x, z - site.z) < 400)
+    assert.deepEqual([f.x, f.y, f.z, f.speed], [x, y, z, 0])
+  }
+  f.reset()
+  assert.equal(f.aircraft, 'helicopter')
+  assert.equal(f.speed, 0)
+  f.startRunway('landing', ground)
+  assert.equal(f.aircraft, 'plane')
+  assert.ok(f.speed > 0)
+  f.switchAircraft('helicopter', surface)
+  fly(f, 5, {}, { ...surface, ground })
+  assert.equal(f.runwayMode, null)
+  assert.equal(f.speed, 0)
+  f.switchAircraft('plane', surface)
+  fly(f, 1)
+  assert.ok(f.speed > 0 && f.distance > 0)
 })

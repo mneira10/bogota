@@ -9,7 +9,7 @@
     <meta name="theme-color" content="#123647" />
     <meta
       name="description"
-      content="Fly over Bogotá, land at El Dorado, drive a yellow taxi or walk around Colombia’s capital from morning to night."
+      content="Fly a plane or helicopter over Bogotá, land at El Dorado, drive a yellow taxi or walk around Colombia’s capital from morning to night."
     />
     <link rel="icon" href="/mark.svg" />
     <link rel="stylesheet" href="/src/style.css" />
@@ -103,6 +103,10 @@
           <div class="bar"><div id="fill"></div></div>
           <output id="throttle">65%</output>
         </div>
+        <div id="rotor-status" hidden>
+          <i data-icon="helicopter"></i><span id="motion">Hovering</span>
+          <output id="vertical-speed" aria-label="Vertical speed">0 m/s</output>
+        </div>
       </section>
       <div id="start-area">
         <div class="launch">
@@ -141,6 +145,10 @@
           <i data-icon="plane"></i
           ><span>Free flight<small id="free-description">Explore the city from the air</small></span>
         </button>
+        <button id="helicopter" class="secondary">
+          <i data-icon="helicopter"></i
+          ><span>Helicopter<small>Hover in place or fly around the city</small></span>
+        </button>
         <button id="takeoff" class="secondary">
           <i data-icon="takeoff"></i
           ><span>Take off from El Dorado<small>Raise throttle, then pull back at 94 km/h</small></span>
@@ -166,7 +174,7 @@
         <button class="primary dismiss"><i data-icon="play"></i>Resume<kbd>Space</kbd></button>
         <button class="secondary" id="restart"><i data-icon="reset"></i>Restart downtown</button>
         <button class="secondary" id="pause-help"><i data-icon="keyboard"></i>Controls</button>
-        <button class="secondary" id="pause-flights"><i data-icon="takeoff"></i>El Dorado</button>
+        <button class="secondary" id="pause-flights"><i data-icon="plane"></i>Flight options</button>
         <button class="secondary" id="pause-map"><i data-icon="map"></i>City map</button>
       </section>
       <section id="chart">

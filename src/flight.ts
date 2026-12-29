@@ -12,21 +12,40 @@ export const approach = (value: number, target: number, rate: number, dt: number
 export type Inputs = { turn: number; climb: number; power: number }
 export type Surface = { ground: Ground; obstacle: Ground }
 
+export type Aircraft = 'plane' | 'helicopter'
 export type RunwayMode = 'takeoff' | 'landing'
+const ceiling = 5100
+const liftSpeed = 16
 const restPitch = 0.178
 // Keep the two front tires in contact as the tail wheel lifts off the strip.
 const gearHeight = (pitch: number) => 1.08 * Math.cos(pitch) - 1.16 * Math.sin(pitch) + 0.35
 const headingError = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle))
 
+// The rotor can reach an adjacent roof cell even when the cabin is clear.
+function hoverFloor(surface: Surface, x: number, z: number) {
+  return Math.max(
+    surface.ground(x, z) + 32,
+    Math.max(
+      surface.obstacle(x, z),
+      surface.obstacle(x - 6, z - 6),
+      surface.obstacle(x + 6, z - 6),
+      surface.obstacle(x - 6, z + 6),
+      surface.obstacle(x + 6, z + 6),
+    ) + 14,
+  )
+}
+
 export class Flight {
+  aircraft: Aircraft
   x = start.x
   z = start.z
   y = start.y
   heading = start.heading
   pitch = 0
   bank = 0
-  throttle = 0.65
-  speed = 50
+  throttle: number
+  speed: number
+  climbRate = 0
   distance = 0
   elapsed = 0
   loopAngle = 0
@@ -46,23 +65,42 @@ export class Flight {
   private guidance = 0
   assistance = ''
 
+  constructor(aircraft: Aircraft = 'plane') {
+    this.aircraft = aircraft
+    this.speed = aircraft === 'plane' ? 50 : 0
+    this.throttle = aircraft === 'plane' ? 0.65 : 0.55
+  }
+
   reset(site?: Destination, ground?: Ground) {
-    Object.assign(this, new Flight())
+    Object.assign(this, new Flight(this.aircraft))
     if (site && ground) {
       this.destination = site
       this.heading = site.heading * radians
-      this.approachDistance = site.approachDistance ?? 1400
+      const hover = this.aircraft === 'helicopter'
+      this.approachDistance = hover ? 280 : (site.approachDistance ?? 1400)
       this.x = site.x - Math.sin(this.heading) * this.approachDistance
       this.z = site.z + Math.cos(this.heading) * this.approachDistance
       this.y = Math.max(
-        ground(this.x, this.z) + (site.approachHeight ?? 360),
-        ground(site.x, site.z) + site.height + 120,
+        ground(this.x, this.z) + (hover ? 140 : (site.approachHeight ?? 360)),
+        ground(site.x, site.z) + (hover ? site.height * site.scale + 70 : site.height + 120),
       )
     }
   }
 
+  // Change aircraft in place, or lift off above the current street location.
+  switchAircraft(aircraft: Aircraft, surface: Surface, street?: Pick<Flight, 'x' | 'y' | 'z' | 'heading'>) {
+    const { x, y, z, heading } = street ?? this
+    const { elapsed, distance, destination, approachDistance } = this
+    Object.assign(this, new Flight(aircraft), { x, z, heading })
+    if (!street) Object.assign(this, { elapsed, distance, destination, approachDistance })
+    this.y =
+      aircraft === 'helicopter'
+        ? Math.max(y + (street ? 140 : 0), hoverFloor(surface, x, z))
+        : Math.max(y + (street ? 360 : 0), surface.ground(x, z) + 60, surface.obstacle(x, z) + 100)
+  }
+
   startRunway(kind: RunwayMode, ground: Ground) {
-    this.reset()
+    Object.assign(this, new Flight())
     this.runwayMode = kind
     this.onGround = kind === 'takeoff'
     const point = this.runway.point(this.onGround ? 42 : -840)
@@ -278,14 +316,57 @@ export class Flight {
   }
 
   loop() {
-    if (this.loopTime >= 0 || this.returning || this.runwayMode) return
+    if (this.aircraft === 'helicopter' || this.loopTime >= 0 || this.returning || this.runwayMode) return
     this.loopTime = 0
     this.loopBase = this.y
     this.loopRadius = (this.speed * 6) / (2 * Math.PI)
   }
 
+  private flyHelicopter(dt: number, input: Inputs, surface: Surface) {
+    // The stick commands signed speed. Brake promptly on release, then
+    // lock to zero so a long hover accumulates no drift.
+    const target = input.power * (input.power < 0 ? 16 : 42)
+    this.speed = approach(this.speed, target, target ? 1.6 : 10, dt)
+    if (!target && Math.abs(this.speed) < 0.05) this.speed = 0
+    this.heading += input.turn * (1.1 - Math.abs(this.speed) * 0.016) * dt
+    const dx = Math.sin(this.heading),
+      dz = -Math.cos(this.heading)
+    const direction = Math.sign(this.speed)
+    let floor = hoverFloor(surface, this.x, this.z)
+    let pace = Math.abs(this.speed)
+    // Look along the direction of travel, including reverse. Slow down
+    // before a steep rise so the helicopter can climb clear of it in place.
+    if (direction) {
+      for (let d = 6; d <= 360; d += 6) {
+        const h = hoverFloor(surface, this.x + direction * dx * d, this.z + direction * dz * d)
+        if (h > this.y) pace = Math.min(pace, (liftSpeed * (d - 6)) / (h - this.y))
+        if (target) floor = Math.max(floor, h - (d - 6) * 0.32)
+      }
+    }
+    const requested = this.y + input.climb * liftSpeed * dt
+    const y = Math.min(ceiling, this.y + liftSpeed * dt, Math.max(requested, floor))
+    this.assistance = y > requested ? 'Clearance assist' : ''
+    this.climbRate = dt ? (y - this.y) / dt : 0
+    this.speed = direction * pace
+    const x = clamp(this.x + dx * this.speed * dt, -limit, limit)
+    const z = clamp(this.z + dz * this.speed * dt, -northLimit, limit)
+    const travel = Math.hypot(x - this.x, z - this.z)
+    if (travel + 1e-8 < pace * dt) {
+      this.speed = (direction * travel) / dt
+      this.assistance = 'City boundary'
+    }
+    this.distance += Math.hypot(travel, y - this.y)
+    this.x = x
+    this.y = y
+    this.z = z
+    this.pitch = approach(this.pitch, -this.speed * 0.005, 4, dt)
+    this.bank = approach(this.bank, input.turn * this.speed * 0.008, 4, dt)
+    this.throttle = 0.55 + this.climbRate * 0.015 + Math.abs(this.speed) * 0.004
+  }
+
   step(dt: number, input: Inputs, surface: Surface) {
     this.elapsed += dt
+    if (this.aircraft === 'helicopter') return this.flyHelicopter(dt, input, surface)
     const zLimit = this.z < 0 ? northLimit : limit
     const outward =
       (Math.abs(this.x) > limit && this.x * Math.sin(this.heading) > 0) ||
@@ -343,7 +424,7 @@ export class Flight {
     this.x += dx * travel
     this.z += dz * travel
     this.distance += looping ? this.speed * dt : Math.hypot(travel, this.speed * dt * Math.sin(this.pitch))
-    this.y = Math.min(this.y, 5100)
-    if (this.y >= 5100) this.pitch = Math.min(0, this.pitch)
+    this.y = Math.min(this.y, ceiling)
+    if (this.y >= ceiling) this.pitch = Math.min(0, this.pitch)
   }
 }
